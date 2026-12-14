@@ -29,18 +29,42 @@ function download(bytes, name, mime) {
 }
 
 // ------------------------------------------------------------------ Drag & Drop auf der ganzen Seite
+// Robust für alle Browser: Standardverhalten (Datei im Tab öffnen) immer unterbinden, Dateien sowohl aus
+// dataTransfer.files als auch aus dataTransfer.items lesen und Rückmeldung geben, wenn nur ein Link ankommt.
 const overlay = h('<div class="dropoverlay hidden"><div>Loslassen, um die Rechnung(en) hinzuzufügen</div></div>');
 document.body.append(overlay);
 let dragDepth = 0;
-const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
-window.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; overlay.classList.remove('hidden'); });
-window.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
-window.addEventListener('dragleave', (e) => { if (!hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) overlay.classList.add('hidden'); });
-window.addEventListener('drop', (e) => {
-  if (!hasFiles(e)) return;
-  e.preventDefault(); dragDepth = 0; overlay.classList.add('hidden');
-  handleFiles([...e.dataTransfer.files]);
-});
+const isExternalDrag = (e) => {
+  const types = [...(e.dataTransfer?.types || [])];
+  return types.includes('Files') || types.includes('application/x-moz-file') || types.includes('text/uri-list') || types.length === 0;
+};
+const showOverlay = (on) => overlay.classList.toggle('hidden', !on);
+['dragenter', 'dragover'].forEach((t) => document.addEventListener(t, (e) => {
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  if (t === 'dragenter' && isExternalDrag(e)) { dragDepth++; showOverlay(true); }
+}, true));
+document.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) showOverlay(false); }, true);
+document.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragDepth = 0; showOverlay(false);
+  const dt = e.dataTransfer;
+  let files = [...(dt?.files || [])];
+  if (!files.length && dt?.items) files = [...dt.items].filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean);
+  if (files.length) { handleFiles(files); return; }
+  const link = dt?.getData('text/uri-list') || dt?.getData('text/plain') || '';
+  notify(link
+    ? 'Es wurde nur ein Link abgelegt, keine Datei. Bitte den Anhang zuerst speichern (z. B. in „Downloads“) und dann die gespeicherte Datei hierher ziehen – oder auf das Feld tippen und die Datei auswählen.'
+    : 'Es kam keine Datei an. Bitte die Rechnung als Datei (PDF, JPG oder PNG) hierher ziehen oder auf das Feld tippen und auswählen.');
+}, true);
+
+function notify(text) {
+  document.querySelector('#notice')?.remove();
+  const n = h(`<div id="notice" class="msg warnung" role="alert">${esc(text)}</div>`);
+  app.prepend(n);
+  n.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => n.remove(), 12000);
+}
 
 // ------------------------------------------------------------------ Aufbau
 function render() {
@@ -66,8 +90,9 @@ function uploadSection() {
 }
 
 async function handleFiles(files) {
+  const all = files;
   files = files.filter((f) => /\.(pdf|jpe?g|png)$/i.test(f.name) || /^(application\/pdf|image\/(png|jpeg))$/.test(f.type));
-  if (!files.length) return;
+  if (!files.length) { notify(`Dieser Dateityp wird nicht unterstützt (${all.map((f) => f.name).join(', ')}). Bitte PDF, JPG oder PNG verwenden.`); return; }
   const { extractText, renderPages } = await import('./extract.js');
   const busy = $('#busy'), text = $('#busytext'), bar = $('#bar');
   busy.classList.remove('hidden');
