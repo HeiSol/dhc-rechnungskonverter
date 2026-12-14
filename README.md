@@ -124,7 +124,7 @@ mit dem Hoster einen Auftragsverarbeitungsvertrag (AVV) abschließen.
 
 ### Bereitstellen auf Render (Frankfurt)
 1. Bei https://render.com mit GitHub anmelden.
-2. **New → Blueprint** wählen, dieses Repository und den Branch `rechnungskonverter` auswählen.
+2. **New → Blueprint** wählen und das Repository `HeiSol/dhc-rechnungskonverter` (Branch `main`) auswählen.
    Die Datei `render.yaml` legt alles an (Docker, Region Frankfurt, kostenloser Tarif).
 3. Bei der Abfrage **APP_PASSWORD** und die Vereinsdaten (VEREIN_NAME usw.) eintragen.
 4. Nach dem Build (ca. 5–10 Minuten) gibt es einen Link `https://dhc-rechnungskonverter.onrender.com`.
