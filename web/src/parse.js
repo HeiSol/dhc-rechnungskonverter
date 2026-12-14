@@ -6,7 +6,7 @@ import { ibanValid } from './iban.js';
 
 const W = 'A-Za-z0-9_ÄÖÜäöüßéèáàóòúùçñ'; // Wortzeichen (Ersatz für Pythons Unicode-\w)
 const AMOUNT = String.raw`-?\d{1,3}(?:[.\s]\d{3})*,\d{2}-?|-?\d+,\d{2}-?|-?\d{1,3}(?:,\d{3})*\.\d{2}`;
-const AMOUNT_RE = new RegExp(String.raw`(?<![\d,.])(${AMOUNT})(?!\d)`, 'g');
+const AMOUNT_RE = new RegExp(String.raw`(?<![\d,.])(${AMOUNT})(?![.,]?\d)`, 'g');
 const MONTHS = {
   januar: 1, jan: 1, februar: 2, feb: 2, 'märz': 3, maerz: 3, 'mär': 3, mrz: 3, april: 4, apr: 4, mai: 5, juni: 6,
   jun: 6, juli: 7, jul: 7, august: 8, aug: 8, september: 9, sep: 9, sept: 9, oktober: 10, okt: 10, november: 11,
@@ -49,6 +49,55 @@ function amounts(line) {
 
 const splitLines = (text) => text.split(/\r?\n/).map((l) => l.replace(/[ \t]+/g, ' ').trim());
 
+// ---- Spaltenlogik: Textzeilen behalten große Lücken (≥3 Leerzeichen) als Spaltengrenzen
+const cellsOf = (raw) => raw.trim().split(/\s{3,}|\t+/).map((c) => c.replace(/\s+/g, ' ').trim()).filter((c) => c && /[\wÄÖÜäöü€%]/.test(c));
+const hasAmount = (s) => { AMOUNT_RE.lastIndex = 0; const r = AMOUNT_RE.test(s); AMOUNT_RE.lastIndex = 0; return r; };
+const letters = (s) => (s.match(/[A-Za-zÄÖÜäöüß]/g) || []).length;
+const labelLike = (c) => !hasAmount(c) && letters(c) >= 2 && c.length <= 45 && !/^\d{5}\s/.test(c);
+const valueLike = (c) => hasAmount(c) || DATE_RE.test(c) || /^[-+]?\d/.test(c) || (/\d{3,}/.test(c) && letters(c) <= 3);
+const posLike = (c) => c.filter(hasAmount).length >= 2 || (c.length >= 3 && hasAmount(c[c.length - 1]) && /^\d/.test(c[0]));
+const HEADER_ALIAS = { rechnung: 'Rechnungsnummer', 'rechnung nr.': 'Rechnungsnummer', 'rechnung nr': 'Rechnungsnummer', nummer: 'Rechnungsnummer', datum: 'Rechnungsdatum' };
+
+export function expandLines(text) {
+  const raw = text.split(/\r?\n/);
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const c = cellsOf(raw[i]);
+    if (!c.length) { out.push(''); continue; }
+    const n = i + 1 < raw.length ? cellsOf(raw[i + 1]) : [];
+    // Tabellenkopf + Wertezeile darunter: "Netto | MWSt 19 % | Endbetrag" / "3.429,00 € | 651,51 € | 4.080,51 €"
+    if (c.length >= 2 && n.length === c.length && c.every(labelLike) && n.filter(valueLike).length >= Math.ceil(n.length / 2)) {
+      c.forEach((h, k) => out.push(`${HEADER_ALIAS[h.toLowerCase()] || h.replace(/:$/, '')}: ${n[k]}`));
+      out.push(n.join(' '));
+      i++;
+      continue;
+    }
+    if (c.length === 1 || posLike(c) || /^\d{1,3}[.)]?$/.test(c[0])) { out.push(c.join(' ')); continue; }
+    // nebeneinanderliegende Spalten trennen, "Bezeichnung   Wert" zusammenhalten
+    for (let k = 0; k < c.length; k++) {
+      if (k + 1 < c.length && labelLike(c[k]) && valueLike(c[k + 1])) { out.push(`${c[k]} ${c[k + 1]}`); k++; }
+      else out.push(c[k]);
+    }
+  }
+  return out;
+}
+
+// Zweizeilige Positionen zusammenführen: "01 Beschreibung" + "1,00 Stck. 700,00 700,00"; Rabattzeilen erkennen
+function mergePositionLines(lines) {
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], nx = lines[i + 1] || '';
+    const head = /^(?:Pos\.?\s*)?(\d{1,3})[.)]?\s+(.*[A-Za-zÄÖÜäöü].*)$/.exec(l);
+    if (head && !/\d,\d{2}(?!\d)/.test(l) && /^[-+]?\d+(?:[.,]\d+)?\s*%?\s*\S*\s.*\d,\d{2}/.test(nx) && amounts(nx).length >= 2) {
+      out.push(`${head[1]} ${head[2]} ${nx}`);
+      i++;
+      continue;
+    }
+    out.push(l);
+  }
+  return out;
+}
+
 const COLUMN_LABEL_RE = /\s(?=(?:Rechnungs-?\s?(?:nummer|nr\.?|datum)|Rechnung Nr|Beleg-?(?:nummer|nr|datum)|Kunden-?(?:nummer|nr\.?)|Leistungs-?\s?(?:datum|zeitraum)|Lieferdatum|Lieferschein|Auftrags-?(?:nummer|nr\.?)|Bestell-?(?:nummer|nr\.?)|Datum|Seite|Ihr Zeichen|Unser Zeichen|Bearbeiter|Fälligkeit)(?![A-Za-zäöüß]))/i;
 
 export function splitColumns(lines) {
@@ -82,7 +131,7 @@ function findLabelValue(lines, labels, valueRe = null, lookahead = 2) {
 }
 
 // ------------------------------------------------------------ Kopfdaten
-const INVNO_LABEL = /(?:Rechnungs?[\s-]?(?:nummer|nr\.?|no\.?)|Rechnung\s+(?:Nr\.?|Nummer)|Beleg[\s-]?(?:nummer|nr\.?)|Invoice\s+(?:No\.?|Number|#)|Rg\.?[\s-]?Nr\.?|Gutschrift(?:s)?[\s-]?(?:nummer|nr\.?))\s*[:#.]?/i;
+const INVNO_LABEL = /(?:^(?:Nummer|Nr\.?)(?=\s*[:#]?\s*[A-Z0-9-]*\d)|Rechnungs?[\s-]?(?:nummer|nr\.?|no\.?)|Rechnung\s+(?:Nr\.?|Nummer)|Beleg[\s-]?(?:nummer|nr\.?)|Invoice\s+(?:No\.?|Number|#)|Rg\.?[\s-]?Nr\.?|Gutschrift(?:s)?[\s-]?(?:nummer|nr\.?))\s*[:#.]?/i;
 const INVNO_VALUE = /^\s*[:#.]?\s*([A-Z0-9][A-Z0-9\-/_.]{1,30}[A-Z0-9]|[0-9]+)/i;
 const DATE_FULL = new RegExp(`^(?:${DATE_SRC})$`, 'i');
 
@@ -98,6 +147,12 @@ export function findInvoiceNumber(lines) {
       }
     }
   }
+  // unbeschriftet: Titel "Rechnung" und darunter eine Belegnummer wie "RE-202510/10415"
+  const ID_RE = /^(?:RE|RG|R|RN|INV|AR)?[-/ ]?\d[\dA-Z\-/]{3,}\d$|^[A-Z]{1,4}[-/]\d[\dA-Z\-/]{3,}$/;
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^Rechnung$/i.test(lines[i])) continue;
+    for (const l of lines.slice(i + 1, i + 4)) if (ID_RE.test(l) && !DATE_FULL.test(l)) return l;
+  }
   return '';
 }
 
@@ -106,7 +161,7 @@ export function findDates(lines) {
   res.invoice_date = parseDate(findLabelValue(lines, '(?:Rechnungs-?\\s?datum|Rechnungsdatum|Belegdatum|Invoice date|Datum der Rechnung|Ausstellungsdatum)', DATE_RE));
   if (!res.invoice_date) res.invoice_date = parseDate(findLabelValue(lines, '(?<![a-zäöü])Datum(?![A-Za-zäöü])', DATE_RE, 1));
   res.delivery_date = parseDate(findLabelValue(lines, '(?:Leistungs-?\\s?datum|Lieferdatum|Liefertag|Leistungszeitraum|Leistungserbringung|Lieferzeitraum|Leistung erbracht am|Leistungsdatum entspricht)', DATE_RE));
-  res.due_date = parseDate(findLabelValue(lines, '(?:fällig\\s*(?:am|bis|zum)?|Fälligkeit(?:sdatum)?|zahlbar[^\\d\\n]{0,30}?(?:bis|am|zum)|Zahlungsziel|due date|spätestens\\s*(?:bis|am)?)', DATE_RE, 1));
+  res.due_date = parseDate(findLabelValue(lines, '(?:fällig\\s*(?:am|bis|zum)?|Fälligkeit(?:sdatum)?|zahlbar[^\\d\\n]{0,30}?(?:bis|am|zum)|innerhalb von \\d+ Tagen[^\\d\\n]{0,15}(?:bis|zum)|Zahlungsziel|due date|spätestens\\s*(?:bis|am)?)', DATE_RE, 1));
   return res;
 }
 
@@ -114,7 +169,8 @@ function findPaymentTerms(lines) {
   const pat = /(zahlbar|Zahlungsziel|Zahlungsbedingung|innerhalb von \d+ Tagen|Skonto|sofort fällig|ohne Abzug|bitte überweisen|wird .*abgebucht|Lastschrift|bar bezahlt|Betrag erhalten|per PayPal|Kreditkarte)/i;
   const out = [];
   for (const line of lines) {
-    if (pat.test(line) && !out.includes(line)) out.push(line);
+    const clean = line.replace(/(\d,\d{2}\s*(?:EUR|€|Euro))\b.*$/i, '$1').trim();
+    if (pat.test(clean) && !out.some((o) => o.includes(clean) || clean.includes(o)) && !/^[^:]{0,30}:\s*$/.test(clean) && !/^Zahlungsbedingungen?:\s*Bezahlen/i.test(clean)) out.push(clean);
     if (out.length >= 3) break;
   }
   return out.join(' ');
@@ -168,6 +224,16 @@ const TWO = 2n * CENT;
 function findTaxLines(lines) {
   const out = [];
   for (const line of lines) {
+    const rateFirst = /^\s*(\d{1,2}(?:[,.]\d{1,2})?)\s?%\s+(.*)$/.exec(line);
+    if (rateFirst && !TAX_LINE_RE.test(line)) {
+      const a = amounts(rateFirst[2]);
+      const r = D(rateFirst[1]);
+      if (r !== null && a.length >= 2) {
+        const exp = div(mul(a[0], r), fromInt(100));
+        if (abs(exp - a[1]) <= TWO && (a.length < 3 || abs(a[0] + a[1] - a[2]) <= TWO)) out.push([r, a[1], a[0]]);
+      }
+      continue;
+    }
     if (!TAX_LINE_RE.test(line)) continue;
     if (/(USt-?Id|Ust\.?-?Id|Identifikationsnummer|St\.-?Nr|inkl\. ges\.|enthält keine|befreit|§ ?19)/i.test(line)) continue;
     const rm = RATE_RE.exec(line);
@@ -190,10 +256,11 @@ function findTaxLines(lines) {
   return uniq;
 }
 
-function labeledAmount(lines, labelSrc) {
+function labeledAmount(lines, labelSrc, exclude = null) {
   const lab = new RegExp(labelSrc, 'i');
   const hits = [];
   for (let i = 0; i < lines.length; i++) {
+    if (exclude && exclude.test(lines[i])) continue;
     const m = lab.exec(lines[i]);
     if (!m) continue;
     let a = amounts(lines[i].slice(m.index + m[0].length));
@@ -206,29 +273,45 @@ function labeledAmount(lines, labelSrc) {
   return hits.length ? hits[hits.length - 1] : null;
 }
 
+const TERMS_RE = /(innerhalb|zahlbar|Tage[n]?\b|Skonto|fällig|Verzug)/i;
 function findTotals(lines) {
-  const net = labeledAmount(lines, '(?:Netto[\\s-]?(?:betrag|summe|gesamt)?|Summe netto|Gesamt netto|Zwischensumme(?: netto)?|Rechnungsbetrag netto|Warenwert netto|Total net|Nettowert)(?![a-zäöü])');
-  const gross = labeledAmount(lines, '(?:Brutto[\\s-]?(?:betrag|summe)?|Gesamtbetrag(?: brutto)?|Rechnungsbetrag(?: brutto)?|Endbetrag|Gesamtsumme|Summe brutto|zu zahlen(?:der Betrag)?|Zahlbetrag|Total|Gesamt(?: brutto| EUR| €)?(?=\\s|:|$)|Betrag)(?![a-zäöü])');
+  const net = labeledAmount(lines, '(?:Netto[\\s-]?(?:betrag|summe|gesamt)?|Summe netto|Gesamt netto|Zwischensumme(?: netto)?|Rechnungsbetrag netto|Warenwert netto|Total net|Nettowert)(?![a-zäöü])', TERMS_RE);
+  const taxWord = /(MwSt|Mwst|USt|Umsatzsteuer|Mehrwertsteuer|Steuerbetrag|netto)/i;
+  const strong = labeledAmount(lines, '(?:Rechnungs(?:gesamt)?betrag|Gesamtbetrag|Endbetrag|Brutto[\\s-]?(?:betrag|summe)?|Summe brutto|Gesamtsumme|Rechnungssumme|zu zahlen(?:der Betrag)?|Zahlbetrag)(?![a-zäöü])', new RegExp(taxWord.source + '|' + TERMS_RE.source, 'i'));
+  const weak = strong === null ? labeledAmount(lines, '(?:^Summe|^Total|^Gesamt(?: EUR| €)?|^Betrag)(?![a-zäöü])', new RegExp(taxWord.source + '|' + TERMS_RE.source, 'i')) : null;
   const paid = labeledAmount(lines, '(?:bereits (?:bezahlt|gezahlt)|Anzahlung erhalten|abzüglich Anzahlung)');
-  return [net, gross, paid];
+  return [net, strong ?? weak, paid];
 }
 
 // ------------------------------------------------------------ Positionen
-const UNIT_WORDS = '(?:Stk\\.?|St\\.?|Stück|Std\\.?|Stunden?|h|x|pauschal|Psch\\.?|pausch\\.?|kg|g|m|m²|qm|lfm|l|Liter|Paket|Pck\\.?|Pal\\.?|Tag(?:e)?|Monat(?:e)?|Nacht|Nächte|Person(?:en)?|Pers\\.?|Einheit(?:en)?|Satz)';
+const UNIT_WORDS = '(?:Stck\\.?|Stk\\.?|St\\.?|Stück|Std\\.?|Stunden?|h|x|pauschal|Pauschal|Pausch\\.?|Psch\\.?|pausch\\.?|kg|g|m|m²|qm|lfm|l|Liter|Paket|Pck\\.?|Pal\\.?|Tag(?:e)?|Monat(?:e)?|Nacht|Nächte|Person(?:en)?|Pers\\.?|Einheit(?:en)?|Satz)';
 const UNIT_CODES = {
   std: 'HUR', stunde: 'HUR', stunden: 'HUR', h: 'HUR', kg: 'KGM', g: 'GRM', m: 'MTR', 'm²': 'MTK', qm: 'MTK', l: 'LTR',
-  liter: 'LTR', pers: 'IE', person: 'IE', personen: 'IE', tag: 'DAY', tage: 'DAY', monat: 'MON', monate: 'MON', pauschal: 'LS', psch: 'LS', pausch: 'LS',
+  liter: 'LTR', pers: 'IE', person: 'IE', personen: 'IE', tag: 'DAY', tage: 'DAY', monat: 'MON', monate: 'MON', pauschal: 'LS', psch: 'LS', pausch: 'LS', stck: 'C62',
 };
 const POS_RE = new RegExp(`^(?:(?:Pos\\.?\\s*)?\\d{1,3}[.)]?\\s+)?(?<desc>.+?)\\s+(?<qty>\\d+(?:[.,]\\d{1,3})?)\\s*(?<unit>${UNIT_WORDS})?\\s+(?:(?:à|a|je|x)\\s+)?(?<price>${AMOUNT})\\s*(?:€|EUR)?\\s+(?:(?<rate>\\d{1,2})\\s?%\\s+)?(?<total>${AMOUNT})\\s*(?:€|EUR)?(?:\\s+[A-Z])?$`, 'i');
 const POS_RE_QTY_FIRST = new RegExp(`^(?:(?:Pos\\.?\\s*)?\\d{1,3}[.)]?\\s+)?(?<qty>\\d+(?:[.,]\\d{1,3})?)\\s*(?<unit>${UNIT_WORDS})?\\s+(?<desc>.+?)\\s+(?<price>${AMOUNT})\\s*(?:€|EUR)?\\s+(?:(?<rate>\\d{1,2})\\s?%\\s+)?(?<total>${AMOUNT})\\s*(?:€|EUR)?(?:\\s+[A-Z])?$`, 'i');
 
 const unitCode = (u) => (u ? UNIT_CODES[u.toLowerCase().replace(/\.$/, '')] || 'C62' : 'C62');
 
+const DISCOUNT_RE = /(Rabatt|Nachlass|Abzug|abzüglich|Gutschrift)/i;
+
 function findPositions(lines) {
   const out = [];
-  const skip = /(summe|netto|brutto|mwst|ust|umsatzsteuer|gesamt|zwischen|iban|bic|rabatt|skonto|übertrag)/i;
-  for (const line of lines) {
-    if (skip.test(line)) continue;
+  const skip = /(summe|netto|brutto|mwst|ust\b|umsatzsteuer|gesamt|zwischen|iban|bic|skonto|übertrag)/i;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    // Rabattzeile: "06 abzüglich 5 % Rabatt -5,00 % aus 1.203,40 -60,17"
+    if (DISCOUNT_RE.test(line) && /^\d{1,3}\s/.test(line)) {
+      const a = amounts(line);
+      const last = a[a.length - 1];
+      if (last !== undefined && last < 0n) {
+        const desc = line.replace(/^\d{1,3}[.)]?\s+/, '').split(/\s[-+]?\d+,\d{2}/)[0].trim();
+        out.push({ description: desc || 'Rabatt', quantity: '1', unit: 'C62', unit_price: fmt(last), net_amount: fmt(last), tax_rate: '', tax_category: '' });
+        continue;
+      }
+    }
+    if (skip.test(line) || DISCOUNT_RE.test(line)) continue;
     for (const rx of [POS_RE, POS_RE_QTY_FIRST]) {
       const m = rx.exec(line);
       if (!m) continue;
@@ -236,8 +319,14 @@ function findPositions(lines) {
       const qty = D(g.qty), price = D(g.price), total = D(g.total);
       if (qty === null || price === null || total === null || qty === 0n) continue;
       if (abs(q2(mul(qty, price)) - total) > CENT) continue;
-      const desc = g.desc.replace(/^[ \-–:]+|[ \-–:]+$/g, '');
+      let desc = g.desc.replace(/^[ \-–:]+|[ \-–:]+$/g, '');
       if (desc.length < 2 || !/[A-Za-zÄÖÜäöü]/.test(desc)) continue;
+      // Fortsetzungszeilen ohne Beträge an die Beschreibung anhängen (max. 2)
+      for (let j = i + 1, n = 0; j < lines.length && n < 2; j++, n++) {
+        const nx = lines[j];
+        if (!nx || hasAmount(nx) || DATE_RE.test(nx) || /^\d{1,3}\s/.test(nx) || skip.test(nx) || /^[A-ZÄÖÜ][\wäöüß]+:/.test(nx)) break;
+        desc = g.desc.endsWith('-') && n === 0 ? desc.replace(/-$/, '') + nx : `${desc} ${nx}`;
+      }
       out.push({
         description: desc, quantity: numStr(qty), unit: unitCode(g.unit), unit_price: fmt(price),
         net_amount: fmt(total), tax_rate: g.rate || '', tax_category: '',
@@ -248,13 +337,34 @@ function findPositions(lines) {
   return out;
 }
 
+// Zeilen "Beschreibung 19,00% 85,71€ 102,00€" (Satz, Netto, Brutto): Einzelzeilen oder Zwischensummen,
+// je nachdem welche Gruppe genau den Nettobetrag ergibt
+const RATE_ROW_RE = new RegExp(`^(?<desc>.*?)\\s*(?<rate>\\d{1,2}(?:,\\d{1,2})?)\\s?%\\s+(?<net>${AMOUNT})\\s*€?\\s+(?<gross>${AMOUNT})\\s*€?$`);
+function rateRowPositions(lines, netTotal) {
+  const detail = [], subtotal = [];
+  for (const l of lines) {
+    const m = RATE_ROW_RE.exec(l);
+    if (!m) continue;
+    const r = D(m.groups.rate), n = D(m.groups.net), g = D(m.groups.gross);
+    if (r === null || n === null || g === null || abs(n + div(mul(n, r), fromInt(100)) - g) > TWO) continue;
+    let desc = m.groups.desc.replace(/^(?:von|bis)\s+\d{1,2}\.\d{1,2}\.\d{2,4},?\s*(?:\d{1,2}:\d{2})?\s*/i, '').replace(/^\d+\s*km\s+/i, '').trim();
+    if (!desc || !/[A-Za-zÄÖÜäöü]/.test(desc)) continue;
+    const row = { description: desc, quantity: '1', unit: 'C62', unit_price: fmt(n), net_amount: fmt(n), tax_rate: numStr(r), tax_category: r > 0n ? 'S' : 'Z' };
+    (/^Summe|\bSumme\b/i.test(desc) ? subtotal : detail).push(row);
+  }
+  for (const grp of [detail, subtotal]) if (grp.length && netTotal !== null && abs(sum(grp.map((p) => D(p.net_amount))) - netTotal) <= CENT) return grp;
+  return [];
+}
+
 // ------------------------------------------------------------ Parteien
-const SENDER_LINE_RE = new RegExp(`^(?<name>[^·|•,]{3,60}?)\\s*[·|•,–-]\\s*(?<street>[^·|•,]{3,50}?\\d+\\s?[a-zA-Z]?)\\.?\\s*[·|•,–-]\\s*(?<zip>\\d{5})\\s+(?<city>[A-ZÄÖÜ][${W}.\\- ]{1,40})$`);
+const SENDER_LINE_RE = new RegExp(`^(?<name>[^·|•,]{3,60}?)\\s*[·|•,+–-]\\s*(?<street>[^·|•,+]{3,50}?\\d+\\s?[a-zA-Z]?)\\.?\\s*[·|•,+–-]\\s*(?<zip>\\d{5})\\s+(?<city>[A-ZÄÖÜ][${W}.\\- ]{1,40})$`);
 
 // Zeilen, die zu einer rechten Spalte (Rechnungsnummer, Datum …) gehören, nicht zu einer Anschrift
 const LABEL_LINE_RE = /^(?:Rechnungs|Rechnung\b|Beleg|Kunden|Leistungs|Liefer|Auftrags|Bestell|Datum|Seite|Ihr Zeichen|Unser Zeichen|Bearbeiter|Fälligkeit|Telefon|Tel\.|E-?Mail|Fax|USt|Steuer)/i;
 const RECIPIENT_LABEL_RE = /^(?:Rechnungsempfänger|Rechnungsadresse|Rechnungsanschrift|Empfänger|Kunde|An|Bill to|Invoice to)\s*:?\s*$/i;
 const isLabelLine = (l) => LABEL_LINE_RE.test(l) || (DATE_RE.test(l) && l.length < 30);
+// OCR-Reste, Web-/Mail-Adressen, Aufzählungen von Leistungen im Briefkopf
+const isNoise = (l) => letters(l) < 4 || letters(l) / l.length < 0.5 || /@|www\.|https?:|\.de\b|\.com\b/i.test(l) || /^[@®©•■□*–-]/.test(l);
 
 function addressBlocks(lines) {
   const blocks = [];
@@ -264,13 +374,15 @@ function addressBlocks(lines) {
     // rückwärts die nächsten Nicht-Label-Zeilen suchen (Straße, dann Name)
     const prev = [];
     for (let j = i - 1; j >= 0 && prev.length < 3 && i - j <= 6; j--) {
-      if (!lines[j] || isLabelLine(lines[j])) continue;
+      if (!lines[j] || isLabelLine(lines[j]) || isNoise(lines[j])) continue;
       if (RECIPIENT_LABEL_RE.test(lines[j]) || SENDER_LINE_RE.test(lines[j]) || /^(Rechnung|Gutschrift)$/i.test(lines[j])) break;
       prev.push({ j, l: lines[j] });
     }
     let street = '', name = '', extra = '';
     if (prev[0] && (STREET_RE.test(prev[0].l) || STREET_ANY_RE.test(prev[0].l) || /postfach/i.test(prev[0].l))) {
       street = prev[0].l; name = prev[1]?.l || '';
+      // Liegt zwischen Name und Straße eine fremde Zeile (rechte Spalte), den Firmen-/Vereinsnamen bevorzugen
+      if (prev[2] && !COMPANY_RE.test(name) && COMPANY_RE.test(prev[2].l)) name = prev[2].l;
       // zweizeiliger Name, z. B. "Musterverein e. V." + "z. Hd. Kassenwart"
       if (prev[2] && !ZIP_CITY_RE.test(prev[2].l) && /^(z\.\s?Hd|c\/o|Abt|Herrn?|Frau)/i.test(prev[1]?.l || '')) { extra = name; name = prev[2].l; }
     } else name = prev[0]?.l || '';
@@ -280,7 +392,7 @@ function addressBlocks(lines) {
 }
 
 // Absender-/Fußzeile mit weiteren Angaben dahinter: "Firma · Straße 1 · 12345 Ort · Geschäftsführer …"
-const SENDER_ANY_RE = new RegExp(`^(?<name>[^·|•,]{3,60}?)\\s*[·|•,–-]\\s*(?<street>[^·|•,]{3,50}?\\d+\\s?[a-zA-Z]?)\\.?\\s*[·|•,–-]\\s*(?<zip>\\d{5})\\s+(?<city>[A-ZÄÖÜ][${W}.\\- ]{1,40}?)\\s*(?:[·|•,–-].*)?$`);
+const SENDER_ANY_RE = new RegExp(`^(?<name>[^·|•,]{3,60}?)\\s*[·|•,+–-]\\s*(?<street>[^·|•,+]{3,50}?\\d+\\s?[a-zA-Z]?)\\.?\\s*[·|•,+–-]\\s*(?<zip>\\d{5})\\s+(?<city>[A-ZÄÖÜ][${W}.\\- ]{1,40}?)\\s*(?:[·|•,–-].*)?$`);
 
 function findParties(lines) {
   let seller = {}, buyer = {};
@@ -335,7 +447,7 @@ function findParties(lines) {
 export function parseInvoice(text, cfg = {}, ocrUnsureWords = null, isOcr = false) {
   const inv = emptyInvoice();
   const st = inv.status;
-  const lines = splitColumns(splitLines(text));
+  const lines = mergePositionLines(splitColumns(expandLines(text)));
   const nonempty = lines.filter((l) => l);
   const setv = (key, value, status = ST_FOUND) => { if (value !== null && value !== undefined && value !== '') { inv[key] = value; st[key] = status; } };
 
@@ -426,7 +538,15 @@ export function parseInvoice(text, cfg = {}, ocrUnsureWords = null, isOcr = fals
   inv.tax_breakdown = breakdown;
   st.tax_breakdown = breakdown.length ? ST_FOUND : ST_MISSING;
 
-  const positions = findPositions(nonempty);
+  let positions = findPositions(nonempty);
+  {
+    const netD0 = D(inv.net_total);
+    const pSum = sum(positions.map((p) => D(p.net_amount)));
+    if (netD0 !== null && (!positions.length || abs(pSum - netD0) > CENT)) {
+      const alt = rateRowPositions(nonempty, netD0);
+      if (alt.length) positions = alt;
+    }
+  }
   if (positions.length) {
     if (breakdown.length === 1) {
       for (const p of positions) { p.tax_rate = p.tax_rate || breakdown[0].rate; p.tax_category = breakdown[0].category; }

@@ -141,7 +141,8 @@ async function handleFiles(files) {
   }
   busy.classList.add('hidden');
   if (last) state.current = last;
-  render();
+  if (new URLSearchParams(location.search).has('debug')) window.__rk = state; // nur für Tests
+render();
   $('#review')?.scrollIntoView({ behavior: 'smooth' });
 }
 
@@ -472,4 +473,5 @@ async function makeXrechnung(d) {
 window.addEventListener('beforeunload', (e) => {
   if (state.docs.some((d) => d.results.zf?.ok)) { e.preventDefault(); e.returnValue = ''; }
 });
+if (new URLSearchParams(location.search).has('debug')) window.__rk = state; // nur für Tests
 render();

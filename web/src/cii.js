@@ -63,7 +63,14 @@ export function buildCii(inv, meta, { xrechnung = false, attachOriginal = null, 
   x.close('rsm:ExchangedDocument');
 
   x.open('rsm:SupplyChainTradeTransaction');
-  inv.lines.forEach((ln, i) => {
+  inv.lines.forEach((ln0, i) => {
+    // BR-27: Preis darf nicht negativ sein → Abzüge/Gutschriften als negative Menge
+    const ln = { ...ln0 };
+    if (String(ln.unit_price || '').trim().startsWith('-')) {
+      ln.unit_price = String(ln.unit_price).trim().slice(1);
+      const q = String(ln.quantity || '1').trim();
+      ln.quantity = q.startsWith('-') ? q.slice(1) : '-' + q;
+    }
     x.open('ram:IncludedSupplyChainTradeLineItem');
     x.open('ram:AssociatedDocumentLineDocument').leaf('ram:LineID', String(i + 1)).close('ram:AssociatedDocumentLineDocument');
     x.open('ram:SpecifiedTradeProduct').leaf('ram:Name', ln.description || `Position ${i + 1}`).close('ram:SpecifiedTradeProduct');
