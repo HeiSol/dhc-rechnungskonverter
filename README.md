@@ -120,9 +120,12 @@ Die Web-Version läuft **vollständig im Browser** des Nutzers: Auslesen, Texter
 Prüfung nach den offiziellen Regelwerken (EN 16931, XRechnung) und Erzeugung der ZUGFeRD-Datei.
 Es gibt keinen Server, der Rechnungen sieht. GitHub liefert nur die Programmdateien aus; Rechnungen
 werden weder hochgeladen noch gespeichert. Nach dem Schließen des Tabs sind sie weg.
-Nur die Vereinsdaten (Name, Anschrift) kann man optional im eigenen Browser merken lassen.
 
-* Bedienung: Rechnungen hineinziehen → Felder prüfen → Haken „bestätigt“ → ZUGFeRD erzeugen → herunterladen.
+* Bedienung: Rechnung auf die Seite ziehen → Rechnungssteller, Rechnungsempfänger und übrige Angaben prüfen →
+  Haken setzen → **Neues Dokument erzeugen** → herunterladen.
+* Ergebnis: ein **neues, auslesbares PDF** (echter Text, PDF/A-3) mit allen Rechnungsdaten, danach die Originalseiten
+  als Abbild; eingebettet sind die E-Rechnung (ZUGFeRD/EN 16931) und der unveränderte Originalbeleg.
+* Keine Vereinsdaten nötig: Rechnungssteller und -empfänger werden direkt aus dem Beleg erkannt.
 * Beim ersten Scan lädt die Seite einmalig die Texterkennung (ca. 5 MB) – von GitHub, nicht von Dritten.
 * Ein Passwort ist nicht nötig: Wer den Link öffnet, verarbeitet nur seine eigenen Dateien auf seinem Gerät.
 

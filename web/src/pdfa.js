@@ -1,7 +1,9 @@
 // ZUGFeRD-/Factur-X-PDF (PDF/A-3b) aus Seitenbildern bauen – wie rk/pdfa.py:
 // Seiten als JPEG (keine Schriften/Transparenz), sRGB-OutputIntent, XMP mit PDF/A-3- und
 // Factur-X-Kennung, factur-x.xml (Alternative) und Originalbeleg (Supplement) als Anhänge.
-import { PDFDocument, PDFName, PDFHexString, PDFString, AFRelationship } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFHexString, PDFString, AFRelationship, rgb } from 'pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
+import { drawInvoice } from './document.js';
 
 const xmlEsc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -67,16 +69,27 @@ function randomHex(n) {
 }
 
 /**
- * pages: [{ jpeg: Uint8Array, widthPt, heightPt }]
- * opts: { xml: string, original: Uint8Array, originalName, originalMime, icc: Uint8Array, title, author, subject }
+ * Baut das neue, auslesbare ZUGFeRD-Dokument:
+ *  Seite 1 ff.: Rechnungsdaten als echter Text (eingebettete Schrift DejaVu Sans)
+ *  danach:      Bilder der Originalseiten (zur Ansicht)
+ *  Anhänge:     factur-x.xml (Alternative) und unveränderter Originalbeleg (Supplement)
+ * opts: { inv, meta, xml, original, originalName, originalMime, icc, fonts: {regular, bold}, originalImages: [{jpeg, widthPt, heightPt}], title, author, subject }
  */
-export async function buildZugferdPdf(pages, opts) {
+export async function buildZugferdPdf(opts) {
   const date = new Date();
   const producer = 'DHC Rechnungskonverter (Browser)';
   const doc = await PDFDocument.create({ updateMetadata: false });
-  for (const p of pages) {
+  doc.registerFontkit(fontkit);
+  const fonts = { regular: await doc.embedFont(opts.fonts.regular, { subset: true }), bold: await doc.embedFont(opts.fonts.bold, { subset: true }) };
+  const imgs = opts.originalImages || [];
+  drawInvoice(doc, opts.inv, opts.meta, fonts, { originalPages: imgs.length });
+  for (const [i, p] of imgs.entries()) {
     const img = await doc.embedJpg(p.jpeg);
-    const page = doc.addPage([p.widthPt, p.heightPt]);
+    const band = 26;
+    const page = doc.addPage([p.widthPt, p.heightPt + band]);
+    page.drawRectangle({ x: 0, y: p.heightPt, width: p.widthPt, height: band, color: rgb(0.91, 0.96, 0.925) });
+    page.drawText(`Originalbeleg „${opts.meta.originalName}“ – Seite ${i + 1} von ${imgs.length} (Abbild, unverändert als Anhang enthalten)`,
+      { x: 20, y: p.heightPt + 9, size: 8, font: fonts.bold, color: rgb(0.05, 0.17, 0.37) });
     page.drawImage(img, { x: 0, y: 0, width: p.widthPt, height: p.heightPt });
   }
   // Info-Dictionary passend zu den XMP-Daten

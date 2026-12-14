@@ -217,7 +217,7 @@ function findTotals(lines) {
 const UNIT_WORDS = '(?:Stk\\.?|St\\.?|Stück|Std\\.?|Stunden?|h|x|pauschal|Psch\\.?|pausch\\.?|kg|g|m|m²|qm|lfm|l|Liter|Paket|Pck\\.?|Pal\\.?|Tag(?:e)?|Monat(?:e)?|Nacht|Nächte|Person(?:en)?|Pers\\.?|Einheit(?:en)?|Satz)';
 const UNIT_CODES = {
   std: 'HUR', stunde: 'HUR', stunden: 'HUR', h: 'HUR', kg: 'KGM', g: 'GRM', m: 'MTR', 'm²': 'MTK', qm: 'MTK', l: 'LTR',
-  liter: 'LTR', tag: 'DAY', tage: 'DAY', monat: 'MON', monate: 'MON', pauschal: 'LS', psch: 'LS', pausch: 'LS',
+  liter: 'LTR', pers: 'IE', person: 'IE', personen: 'IE', tag: 'DAY', tage: 'DAY', monat: 'MON', monate: 'MON', pauschal: 'LS', psch: 'LS', pausch: 'LS',
 };
 const POS_RE = new RegExp(`^(?:(?:Pos\\.?\\s*)?\\d{1,3}[.)]?\\s+)?(?<desc>.+?)\\s+(?<qty>\\d+(?:[.,]\\d{1,3})?)\\s*(?<unit>${UNIT_WORDS})?\\s+(?:(?:à|a|je|x)\\s+)?(?<price>${AMOUNT})\\s*(?:€|EUR)?\\s+(?:(?<rate>\\d{1,2})\\s?%\\s+)?(?<total>${AMOUNT})\\s*(?:€|EUR)?(?:\\s+[A-Z])?$`, 'i');
 const POS_RE_QTY_FIRST = new RegExp(`^(?:(?:Pos\\.?\\s*)?\\d{1,3}[.)]?\\s+)?(?<qty>\\d+(?:[.,]\\d{1,3})?)\\s*(?<unit>${UNIT_WORDS})?\\s+(?<desc>.+?)\\s+(?<price>${AMOUNT})\\s*(?:€|EUR)?\\s+(?:(?<rate>\\d{1,2})\\s?%\\s+)?(?<total>${AMOUNT})\\s*(?:€|EUR)?(?:\\s+[A-Z])?$`, 'i');
@@ -251,65 +251,82 @@ function findPositions(lines) {
 // ------------------------------------------------------------ Parteien
 const SENDER_LINE_RE = new RegExp(`^(?<name>[^·|•,]{3,60}?)\\s*[·|•,–-]\\s*(?<street>[^·|•,]{3,50}?\\d+\\s?[a-zA-Z]?)\\.?\\s*[·|•,–-]\\s*(?<zip>\\d{5})\\s+(?<city>[A-ZÄÖÜ][${W}.\\- ]{1,40})$`);
 
+// Zeilen, die zu einer rechten Spalte (Rechnungsnummer, Datum …) gehören, nicht zu einer Anschrift
+const LABEL_LINE_RE = /^(?:Rechnungs|Rechnung\b|Beleg|Kunden|Leistungs|Liefer|Auftrags|Bestell|Datum|Seite|Ihr Zeichen|Unser Zeichen|Bearbeiter|Fälligkeit|Telefon|Tel\.|E-?Mail|Fax|USt|Steuer)/i;
+const RECIPIENT_LABEL_RE = /^(?:Rechnungsempfänger|Rechnungsadresse|Rechnungsanschrift|Empfänger|Kunde|An|Bill to|Invoice to)\s*:?\s*$/i;
+const isLabelLine = (l) => LABEL_LINE_RE.test(l) || (DATE_RE.test(l) && l.length < 30);
+
 function addressBlocks(lines) {
   const blocks = [];
   lines.forEach((line, i) => {
     const zm = ZIP_CITY_RE.exec(line);
-    if (!zm || line.length > 60) return;
-    let street = '';
-    let nameIdx;
-    if (i >= 1 && (STREET_RE.test(lines[i - 1]) || STREET_ANY_RE.test(lines[i - 1]))) { street = lines[i - 1]; nameIdx = i - 2; }
-    else nameIdx = i - 1;
-    blocks.push({ idx: i, street, zip: zm[1], city: zm[2].trim(), name: nameIdx >= 0 ? lines[nameIdx] : '' });
+    if (!zm || line.length > 60 || SENDER_LINE_RE.test(line)) return;
+    // rückwärts die nächsten Nicht-Label-Zeilen suchen (Straße, dann Name)
+    const prev = [];
+    for (let j = i - 1; j >= 0 && prev.length < 3 && i - j <= 6; j--) {
+      if (!lines[j] || isLabelLine(lines[j])) continue;
+      if (RECIPIENT_LABEL_RE.test(lines[j]) || SENDER_LINE_RE.test(lines[j]) || /^(Rechnung|Gutschrift)$/i.test(lines[j])) break;
+      prev.push({ j, l: lines[j] });
+    }
+    let street = '', name = '', extra = '';
+    if (prev[0] && (STREET_RE.test(prev[0].l) || STREET_ANY_RE.test(prev[0].l) || /postfach/i.test(prev[0].l))) {
+      street = prev[0].l; name = prev[1]?.l || '';
+      // zweizeiliger Name, z. B. "Musterverein e. V." + "z. Hd. Kassenwart"
+      if (prev[2] && !ZIP_CITY_RE.test(prev[2].l) && /^(z\.\s?Hd|c\/o|Abt|Herrn?|Frau)/i.test(prev[1]?.l || '')) { extra = name; name = prev[2].l; }
+    } else name = prev[0]?.l || '';
+    blocks.push({ idx: i, street, zip: zm[1], city: zm[2].trim(), name: name.replace(/^(Herrn?|Frau|Firma)\s+/i, ''), extra });
   });
   return blocks;
 }
 
-function findParties(lines, cfg) {
+// Absender-/Fußzeile mit weiteren Angaben dahinter: "Firma · Straße 1 · 12345 Ort · Geschäftsführer …"
+const SENDER_ANY_RE = new RegExp(`^(?<name>[^·|•,]{3,60}?)\\s*[·|•,–-]\\s*(?<street>[^·|•,]{3,50}?\\d+\\s?[a-zA-Z]?)\\.?\\s*[·|•,–-]\\s*(?<zip>\\d{5})\\s+(?<city>[A-ZÄÖÜ][${W}.\\- ]{1,40}?)\\s*(?:[·|•,–-].*)?$`);
+
+function findParties(lines) {
   let seller = {}, buyer = {};
-  const verein = (cfg.verein_name || '').trim().toLowerCase();
-  const vereinZip = (cfg.verein_plz || '').trim();
-  for (const line of lines.slice(0, 25)) {
-    const m = SENDER_LINE_RE.exec(line);
-    if (m && (!verein || !m.groups.name.toLowerCase().includes(verein))) {
-      seller = { seller_name: m.groups.name.trim(), seller_street: m.groups.street.trim(), seller_zip: m.groups.zip, seller_city: m.groups.city.trim() };
-      break;
-    }
+  const fromSender = (m) => ({ seller_name: m.groups.name.trim(), seller_street: m.groups.street.trim(), seller_zip: m.groups.zip, seller_city: m.groups.city.trim() });
+  // 1) Absenderzeile über dem Anschriftenfeld: "Firma · Straße 1 · 12345 Ort"
+  let senderIdx = -1;
+  for (let i = 0; i < Math.min(lines.length, 30); i++) {
+    const m = SENDER_LINE_RE.exec(lines[i]);
+    if (m) { seller = fromSender(m); senderIdx = i; break; }
   }
   const blocks = addressBlocks(lines);
-  const isVerein = (b, byName) => {
-    const ctx = lines.slice(Math.max(0, b.idx - 4), b.idx + 1).join(' ').toLowerCase();
-    const sender = SENDER_LINE_RE.test(lines[b.idx]);
-    return byName ? !!verein && ctx.includes(verein.slice(0, 12)) && !sender : !!vereinZip && b.zip === vereinZip && !sender;
-  };
-  const ordered = [...blocks.filter((b) => isVerein(b, true)), ...blocks.filter((b) => isVerein(b, false))];
-  if (ordered.length) {
-    const b = ordered[0];
-    let nm = b.name;
-    for (let j = Math.max(0, b.idx - 4); j < b.idx; j++) if (verein && lines[j].toLowerCase().includes(verein.slice(0, 12))) { nm = lines[j]; break; }
-    buyer = { buyer_name: nm, buyer_street: b.street, buyer_zip: b.zip, buyer_city: b.city };
-    b.used = true;
+  const sameAsSeller = (b) => seller.seller_zip && b.zip === seller.seller_zip && (!b.street || b.street === seller.seller_street || (b.name && seller.seller_name && b.name.includes(seller.seller_name.slice(0, 10))));
+  const toBuyer = (b, unsure) => ({ buyer_name: b.name, buyer_street: b.street, buyer_zip: b.zip, buyer_city: b.city, ...(unsure ? { _unsure: true } : {}) });
+
+  // Briefkopf ohne Absenderzeile: Anschriftenblock ganz oben = Rechnungssteller
+  const header = senderIdx < 0 && blocks.length && blocks[0].idx <= 4 && !lines.slice(0, blocks[0].idx).some((l) => RECIPIENT_LABEL_RE.test(l)) ? blocks[0] : null;
+
+  // 2) Empfänger: ausdrücklich beschriftet ("Rechnungsempfänger:", "Kunde:")
+  const labelIdx = lines.findIndex((l) => RECIPIENT_LABEL_RE.test(l));
+  let b = labelIdx >= 0 ? blocks.find((x) => x.idx > labelIdx && x.idx - labelIdx <= 6) : null;
+  // 3) sonst: erster Anschriftenblock nach der Absenderzeile (Fensterumschlag)
+  if (!b && senderIdx >= 0) b = blocks.find((x) => x.idx > senderIdx && x.idx - senderIdx <= 10 && !sameAsSeller(x));
+  // 4) sonst: erster Block im oberen Teil, der nicht der Briefkopf/Rechnungssteller ist
+  let unsure = false;
+  if (!b) {
+    b = blocks.find((x) => x.idx < 35 && x.name && x !== header && !sameAsSeller(x));
+    unsure = !!b;
   }
-  if (!Object.keys(buyer).length) {
-    for (const b of blocks.slice(0, 4)) {
-      if (seller.seller_zip && b.zip === seller.seller_zip) continue;
-      if ((b.idx < 30 && b.name && !COMPANY_RE.test(b.name)) || (b.idx < 30 && Object.keys(seller).length)) {
-        buyer = { buyer_name: b.name, buyer_street: b.street, buyer_zip: b.zip, buyer_city: b.city, _unsure: true };
-        b.used = true;
-        break;
+  if (b) { buyer = toBuyer(b, unsure); b.used = true; }
+
+  // Rechnungssteller ohne Absenderzeile: Briefkopf, Fußzeile oder Firmenname im Kopf
+  if (!Object.keys(seller).length) {
+    if (header) {
+      seller = { seller_name: header.name || lines[0], seller_street: header.street, seller_zip: header.zip, seller_city: header.city };
+      if (!header.street && !header.name) seller._unsure = true;
+    } else {
+      const foot = [...lines].reverse().map((l) => SENDER_ANY_RE.exec(l)).find((m) => m && !(buyer.buyer_name && m.groups.name.includes(buyer.buyer_name.slice(0, 10))));
+      if (foot) seller = fromSender(foot);
+      else {
+        const notBuyer = (l) => !(buyer.buyer_name && l.includes(buyer.buyer_name.slice(0, 10)));
+        const cand = blocks.find((x) => !x.used && x.name && notBuyer(x.name));
+        const head = lines.slice(0, 6).find((l) => COMPANY_RE.test(l) && l.length < 70 && !ZIP_CITY_RE.test(l) && notBuyer(l));
+        if (cand) seller = { seller_name: head || cand.name, seller_street: cand.street, seller_zip: cand.zip, seller_city: cand.city, _unsure: true };
+        else if (head) seller = { seller_name: head, _unsure: true };
       }
     }
-  }
-  if (!Object.keys(seller).length) {
-    for (const b of blocks) {
-      if (b.used || (buyer.buyer_zip && b.zip === buyer.buyer_zip)) continue;
-      let nm = b.name;
-      for (let j = Math.max(0, b.idx - 4); j < b.idx; j++) if (COMPANY_RE.test(lines[j])) { nm = lines[j]; break; }
-      if (nm) { seller = { seller_name: nm, seller_street: b.street, seller_zip: b.zip, seller_city: b.city, _unsure: true }; break; }
-    }
-  }
-  if (!Object.keys(seller).length) {
-    for (const line of lines.slice(0, 8)) if (COMPANY_RE.test(line) && line.length < 70) { seller = { seller_name: line, _unsure: true }; break; }
   }
   return [seller, buyer];
 }
@@ -322,19 +339,14 @@ export function parseInvoice(text, cfg = {}, ocrUnsureWords = null, isOcr = fals
   const nonempty = lines.filter((l) => l);
   const setv = (key, value, status = ST_FOUND) => { if (value !== null && value !== undefined && value !== '') { inv[key] = value; st[key] = status; } };
 
-  const [seller, buyer] = findParties(nonempty, cfg);
+  const [seller, buyer] = findParties(nonempty);
   const sUnsure = seller._unsure; delete seller._unsure;
   const bUnsure = buyer._unsure; delete buyer._unsure;
-  if (seller.seller_name) seller.seller_name = seller.seller_name.replace(/[\s|·•,–-]+$/, '');
+  // OCR-/Layout-Reste am Ende entfernen ("München -", "GmbH |")
+  for (const o of [seller, buyer]) for (const k of Object.keys(o)) if (typeof o[k] === 'string') o[k] = o[k].replace(/[\s|·•,–-]+$/, '').replace(/^[\s|·•,–-]+/, '');
   for (const [k, v] of Object.entries(seller)) setv(k, v, sUnsure ? ST_UNSURE : ST_FOUND);
   for (const [k, v] of Object.entries(buyer)) setv(k, v, bUnsure ? ST_UNSURE : ST_FOUND);
   if (inv.seller_zip) setv('seller_country', 'DE', ST_UNSURE);
-
-  if (!inv.buyer_name && cfg.verein_name) setv('buyer_name', cfg.verein_name, ST_DEFAULT);
-  for (const [src, dst] of [['verein_strasse', 'buyer_street'], ['verein_plz', 'buyer_zip'], ['verein_ort', 'buyer_city']]) {
-    if (!inv[dst] && cfg[src]) setv(dst, cfg[src], ST_DEFAULT);
-  }
-  if (cfg.standard_kaeuferreferenz) setv('buyer_reference', cfg.standard_kaeuferreferenz, ST_DEFAULT);
 
   const own = (cfg.verein_ust_id || '').replace(/ /g, '');
   const vats = findVatIds(text).filter((v) => v !== own);

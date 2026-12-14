@@ -17,7 +17,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const web = path.dirname(here);
 const T = path.join(web, '..', 'testrechnungen');
 const rules = path.join(web, 'public', 'rules');
-const cfg = { verein_name: 'Musterverein Sport e. V.', verein_strasse: 'Vereinsweg 1', verein_plz: '50667', verein_ort: 'Köln' };
+const cfg = {};
 
 const EXPECT = {
   '01_normal_19prozent.pdf': { ok: true, gross: '985.32', rates: ['19'] },
@@ -25,7 +25,10 @@ const EXPECT = {
   '04_mehrere_steuersaetze.pdf': { ok: true, gross: '1601.20', rates: ['19', '7'] },
   '05_unvollstaendig.pdf': { ok: false, gross: '533.72', rates: ['19'] },
   '07_kleinunternehmer.pdf': { ok: true, gross: '200.00', rates: ['0'], sellerId: 'K-1001' },
+  '08_firmenkopf_ohne_absenderzeile.pdf': { ok: true, gross: '859.18', rates: ['19'], seller: 'Elektro Funke OHG', buyer: 'Hockeyclub Beispielstadt e. V.' },
+  '09_empfaenger_beschriftet.pdf': { ok: true, gross: '535.50', rates: ['19'], seller: 'Grünpflege Sommer GmbH', buyer: 'Hockeyclub Beispielstadt e. V.' },
 };
+const DEFAULT_PARTIES = { buyer: 'Musterverein Sport e. V.' };
 
 const xsdFiles = fs.readdirSync(path.join(rules, 'xsd')).map((f) => ({ fileName: f, contents: fs.readFileSync(path.join(rules, 'xsd', f), 'utf8') }));
 const main = xsdFiles.find((f) => f.fileName === 'Factur-X_EN16931.xsd');
@@ -56,7 +59,9 @@ for (const [name, exp] of Object.entries(EXPECT)) {
   if (exp.sellerId) inv.seller_id = exp.sellerId;
   if (!inv.lines.length && inv.tax_breakdown.length) inv.lines = buildSummaryLines(inv);
   const rates = inv.tax_breakdown.map((b) => b.rate);
-  const readOk = inv.gross_total === exp.gross && JSON.stringify(rates) === JSON.stringify(exp.rates);
+  const buyerOk = inv.buyer_name === (exp.buyer || DEFAULT_PARTIES.buyer);
+  const sellerOk = !exp.seller || inv.seller_name === exp.seller;
+  const readOk = inv.gross_total === exp.gross && JSON.stringify(rates) === JSON.stringify(exp.rates) && buyerOk && sellerOk;
   const blocked = blocking([...requiredZugferd(inv), ...plausibility(inv)]);
   let valErrors = [];
   let pdfOk = true;
@@ -70,15 +75,20 @@ for (const [name, exp] of Object.entries(EXPECT)) {
       valErrors.push(...(await xsd(xr)), ...(await schematron(xr, 'en16931.sef.json')), ...(await schematron(xr, 'xrechnung.sef.json')));
     }
     try {
-      const pdf = await buildZugferdPdf([{ jpeg: fs.readFileSync(path.join(here, 'fixture-page.jpg')), widthPt: 595, heightPt: 842 }],
-        { xml, original: bytes, originalName: name, originalMime: 'application/pdf', icc: fs.readFileSync(path.join(web, 'public', 'srgb.icc')), title: 'Test', author: inv.seller_name, subject: 'Test' });
-      pdfOk = pdf.length > 1000 && Buffer.from(pdf).includes('factur-x.xml');
+      const pdf = await buildZugferdPdf({ inv, meta, xml, original: bytes, originalName: name, originalMime: 'application/pdf',
+        icc: fs.readFileSync(path.join(web, 'public', 'srgb.icc')),
+        fonts: { regular: fs.readFileSync(path.join(web, 'public/fonts/DejaVuSansCondensed.ttf')), bold: fs.readFileSync(path.join(web, 'public/fonts/DejaVuSansCondensed-Bold.ttf')) },
+        originalImages: [{ jpeg: fs.readFileSync(path.join(here, 'fixture-page.jpg')), widthPt: 595, heightPt: 842 }], title: 'Test', author: inv.seller_name, subject: 'Test' });
+      // Das neue Dokument muss echten, auslesbaren Text enthalten
+      const back = await pdfjs.getDocument({ data: new Uint8Array(pdf), verbosity: 0 }).promise;
+      const t = await pdfPageText(await back.getPage(1));
+      pdfOk = Buffer.from(pdf).includes('factur-x.xml') && t.includes(inv.invoice_number) && t.includes(inv.seller_name) && t.includes(inv.buyer_name);
     } catch (e) { pdfOk = false; console.error(e); }
   }
   const convOk = (blocked.length === 0 && valErrors.length === 0) === exp.ok;
   const ok = readOk && convOk && pdfOk;
   if (!ok) failures++;
-  console.log(`[${ok ? 'OK ' : 'FEHLER'}] ${name.padEnd(30)} Brutto=${inv.gross_total.padStart(8)} Sätze=${rates.join('/')} ` +
+  console.log(`[${ok ? 'OK ' : 'FEHLER'}] ${name.padEnd(38)} ${(inv.seller_name || '-').slice(0, 24).padEnd(24)} → ${(inv.buyer_name || '-').slice(0, 24).padEnd(24)} Brutto=${inv.gross_total.padStart(8)} Sätze=${rates.join('/')} ` +
     `${blocked.length ? 'gestoppt: ' + blocked.map((b) => b.text.slice(0, 40)).join(' | ') : 'valide=' + (valErrors.length === 0)} ${valErrors.join(', ')}`);
 }
 console.log(failures ? `\n${failures} Fehler` : '\nALLE TESTS BESTANDEN');

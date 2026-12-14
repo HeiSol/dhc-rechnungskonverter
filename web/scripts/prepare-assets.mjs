@@ -21,6 +21,9 @@ for (const f of ['tesseract-core-lstm.wasm.js', 'tesseract-core-simd-lstm.wasm.j
   cp(path.join(nm, 'tesseract.js-core', f), path.join(pub, 'lib/tesseract/core', f));
 }
 cp(path.join(nm, '@tesseract.js-data/deu/4.0.0_best_int/deu.traineddata.gz'), path.join(pub, 'lib/tesseract/lang/deu.traineddata.gz'));
+// Schrift für das neue, auslesbare Dokument (DejaVu, freie Lizenz)
+for (const f of ['DejaVuSansCondensed.ttf', 'DejaVuSansCondensed-Bold.ttf']) cp(path.join(nm, 'dejavu-fonts-ttf/ttf', f), path.join(pub, 'fonts', f));
+cp(path.join(nm, 'dejavu-fonts-ttf/LICENSE'), path.join(pub, 'fonts/LICENSE-DejaVu.txt'));
 // xmllint (XSD)
 for (const f of ['index-browser.mjs', 'xmllint-browser.mjs', 'xmllint.wasm', 'COPYING']) cp(path.join(nm, 'xmllint-wasm', f), path.join(pub, 'lib/xmllint', f));
 for (const f of fs.readdirSync(path.join(res, 'facturx-en16931'))) {

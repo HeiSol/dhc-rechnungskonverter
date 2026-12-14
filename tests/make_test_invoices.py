@@ -175,5 +175,52 @@ def main():
     print("Testrechnungen erzeugt in", OUT)
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+def invoice_variant(path, variant):
+    """Abweichende Layouts: Firmenkopf rechts ohne Absenderzeile bzw. beschrifteter Empfänger + Absender nur in Fußzeile."""
+    c = canvas.Canvas(str(path), pagesize=A4)
+    w, h = A4
+    c.setFont("Helvetica", 10)
+    if variant == "kopf":
+        for i, l in enumerate(["Elektro Funke OHG", "Industriestr. 44", "44137 Dortmund", "Tel. 0231 998877", "USt-IdNr. DE224466880"]):
+            c.drawRightString(190 * mm, h - (20 + i * 5) * mm, l)
+        for i, l in enumerate(["Hockeyclub Beispielstadt e. V.", "z. Hd. Kassenwart", "Sportplatzweg 3", "44225 Dortmund"]):
+            c.drawString(20 * mm, h - (55 + i * 5) * mm, l)
+        nr, datum, pos = "EF-77812", "02.12.2026", [("Flutlicht Wartung", 3, "Std", 68.00), ("Leuchtmittel LED 400W", 4, "Stk", 129.50)]
+    else:
+        c.drawString(20 * mm, h - 45 * mm, "Rechnungsempfänger:")
+        for i, l in enumerate(["Hockeyclub Beispielstadt e. V.", "Sportplatzweg 3", "44225 Dortmund"]):
+            c.drawString(20 * mm, h - (51 + i * 5) * mm, l)
+        nr, datum, pos = "2026/1187", "09.12.2026", [("Platzpflege November", 1, "pauschal", 450.00)]
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(20 * mm, h - 90 * mm, "Rechnung")
+    c.setFont("Helvetica", 10)
+    c.drawString(120 * mm, h - 90 * mm, f"Rechnungsnummer: {nr}")
+    c.drawString(120 * mm, h - 95 * mm, f"Rechnungsdatum: {datum}")
+    y = h - 110 * mm
+    net = 0
+    for i, (d, q, u, p) in enumerate(pos, 1):
+        t = round(q * p, 2); net += t
+        c.drawString(20 * mm, y, f"{i}  {d}"); c.drawString(110 * mm, y, f"{q:g} {u}")
+        c.drawRightString(152 * mm, y, de(p) + " €"); c.drawRightString(185 * mm, y, de(t) + " €"); y -= 6 * mm
+    tax = round(net * 0.19, 2)
+    for lab, val in (("Nettobetrag", net), ("zzgl. 19 % MwSt.", tax), ("Gesamtbetrag", net + tax)):
+        y -= 5 * mm; c.drawString(120 * mm, y, lab); c.drawRightString(185 * mm, y, de(val) + " €")
+    c.setFont("Helvetica", 7.5)
+    if variant == "kopf":
+        c.drawString(20 * mm, 20 * mm, "Bankverbindung: IBAN DE89 3704 0044 0532 0130 00 · Zahlbar innerhalb 14 Tagen ohne Abzug")
+    else:
+        c.drawString(20 * mm, 24 * mm, "Grünpflege Sommer GmbH · Wiesenweg 12 · 44309 Dortmund · Geschäftsführer: K. Sommer")
+        c.drawString(20 * mm, 20 * mm, "USt-IdNr. DE335577991 · IBAN DE02 1203 0000 0000 2020 51")
+    c.showPage(); c.save()
+
+
+if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] == "--varianten":
+    invoice_variant(OUT / "08_firmenkopf_ohne_absenderzeile.pdf", "kopf")
+    invoice_variant(OUT / "09_empfaenger_beschriftet.pdf", "fuss")
+    print("Varianten erzeugt")
+
+
+if __name__ == "__main__" and len(sys.argv) == 1:
+    main()
+    invoice_variant(OUT / "08_firmenkopf_ohne_absenderzeile.pdf", "kopf")
+    invoice_variant(OUT / "09_empfaenger_beschriftet.pdf", "fuss")

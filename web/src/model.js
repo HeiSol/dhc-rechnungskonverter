@@ -41,7 +41,7 @@ export const TAX_CATEGORIES = {
   S: 'Umsatzsteuerpflichtig', Z: 'Nullsatz (0 %)', E: 'Steuerbefreit / Kleinunternehmer § 19 UStG',
   AE: 'Reverse Charge (§ 13b UStG)', O: 'Nicht steuerbar',
 };
-export const UNITS = { C62: 'Stück', HUR: 'Stunde', DAY: 'Tag', MON: 'Monat', KGM: 'kg', LTR: 'Liter', MTR: 'Meter', MTK: 'm²', LS: 'pauschal' };
+export const UNITS = { C62: 'Stück', HUR: 'Stunde', DAY: 'Tag', MON: 'Monat', KGM: 'kg', LTR: 'Liter', MTR: 'Meter', MTK: 'm²', LS: 'pauschal', IE: 'Person' };
 
 export const ST_FOUND = 'erkannt';
 export const ST_UNSURE = 'unsicher';
