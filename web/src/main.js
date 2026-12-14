@@ -163,9 +163,12 @@ function docList() {
 // ------------------------------------------------------------------ Prüfen
 function field(d, key, cls, kind = 'text', options = null) {
   const inv = d.inv;
-  const st = inv.status[key] || (inv[key] ? ST_FOUND : ST_MISSING);
+  const required = ['seller_name', 'seller_country', 'buyer_name', 'invoice_number', 'invoice_date', 'currency', 'net_total', 'tax_total', 'gross_total'].includes(key)
+    || (key === 'seller_id' && !inv.seller_vat_id) || (key === 'seller_tax_number' && !inv.seller_vat_id);
+  let st = inv.status[key] || (inv[key] ? ST_FOUND : ST_MISSING);
+  if (!inv[key] && !required) st = '';
   const stCls = st === ST_MISSING ? 'st-missing' : st === ST_UNSURE ? 'st-unsure' : '';
-  const title = `${FIELDS[key][0]} – EN 16931 ${FIELDS[key][1]} – ${st}`;
+  const title = `${FIELDS[key][0]} – EN 16931 ${FIELDS[key][1]}${st ? ' – ' + st : ''}${required ? ' – Pflichtangabe' : ''}`;
   const lab = h(`<label class="${cls} ${stCls}" title="${esc(title)}"><span>${ICON[st] || ''} ${esc(SHORT[key] || FIELDS[key][0])}</span></label>`);
   let inp;
   if (kind === 'select') {
