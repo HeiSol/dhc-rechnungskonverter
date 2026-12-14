@@ -39,7 +39,7 @@ export function plausibility(inv) {
   lines.forEach((l, i) => {
     const qty = D(l.quantity), price = D(l.unit_price), tot = D(l.net_amount);
     if (qty !== null && price !== null && tot !== null && abs(q2(mul(qty, price)) - tot) > CENT) {
-      out.push(issue('fehler', `Position ${i + 1}: Menge × Preis (${numStr(q2(mul(qty, price)))}) ≠ Betrag (${numStr(tot)}).`, 'lines'));
+      out.push(issue('warnung', `Position ${i + 1}: Menge × Preis (${numStr(q2(mul(qty, price)))}) ≠ Betrag (${numStr(tot)}).`, 'lines'));
     }
   });
   const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -77,7 +77,7 @@ export function requiredZugferd(inv) {
   if (['S', 'Z', 'E', 'AE'].some((c) => cats.has(c)) && !(inv.seller_vat_id || inv.seller_tax_number)) {
     out.push(issue('fehler', 'USt-IdNr. oder Steuernummer des Rechnungsstellers fehlt (EN 16931 BR-S-02).', 'seller_vat_id'));
   }
-  if (!(inv.seller_vat_id || inv.seller_id)) {
+  if (!(inv.seller_vat_id || inv.seller_id || inv.seller_tax_number)) {
     out.push(issue('fehler', 'Ohne USt-IdNr. des Rechnungsstellers verlangt EN 16931 (BR-CO-26) eine Kennung des Lieferanten: Bitte die Lieferanten-/Kreditorennummer eintragen, unter der der Verein diesen Lieferanten führt.', 'seller_id'));
   }
   if (cats.has('AE') && !inv.seller_vat_id) out.push(issue('fehler', 'Bei § 13b UStG ist die USt-IdNr. des Rechnungsstellers erforderlich.', 'seller_vat_id'));

@@ -126,6 +126,9 @@ werden weder hochgeladen noch gespeichert. Nach dem Schließen des Tabs sind sie
 * Ergebnis: ein **neues, auslesbares PDF** (echter Text, PDF/A-3) mit allen Rechnungsdaten, danach die Originalseiten
   als Abbild; eingebettet sind die E-Rechnung (ZUGFeRD/EN 16931) und der unveränderte Originalbeleg.
 * Keine Vereinsdaten nötig: Rechnungssteller und -empfänger werden direkt aus dem Beleg erkannt.
+* Auch E-Rechnungen werden eingelesen – exakt, ohne Texterkennung: ZUGFeRD/Factur-X-PDFs (eingebettetes XML)
+  sowie XRechnung-/E-Rechnungs-XML in CII- und UBL-Syntax (auch Gutschriften).
+* Die Testdateien `testrechnungen/11_*.xml` und `12_*.xml` stammen aus den Testdaten der KoSIT (Apache 2.0).
 * Beim ersten Scan lädt die Seite einmalig die Texterkennung (ca. 5 MB) – von GitHub, nicht von Dritten.
 * Ein Passwort ist nicht nötig: Wer den Link öffnet, verarbeitet nur seine eigenen Dateien auf seinem Gerät.
 

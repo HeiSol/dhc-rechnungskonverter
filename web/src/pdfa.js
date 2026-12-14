@@ -104,7 +104,9 @@ export async function buildZugferdPdf(opts) {
   doc.setLanguage('de-DE');
 
   // Anhänge (Namen sortiert: Großbuchstaben vor Kleinbuchstaben)
-  await doc.attach(opts.original, 'Originalbeleg_' + opts.originalName, {
+  // XML-Originale nicht als *.xml anhängen, damit Leseprogramme nur factur-x.xml als E-Rechnung finden
+  const origName = 'Originalbeleg_' + opts.originalName + (/xml/.test(opts.originalMime) ? '.original' : '');
+  await doc.attach(opts.original, origName, {
     mimeType: opts.originalMime, description: 'Unveränderter Originalbeleg des Rechnungsstellers',
     creationDate: date, modificationDate: date, afRelationship: AFRelationship.Supplement,
   });

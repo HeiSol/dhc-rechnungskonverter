@@ -114,3 +114,6 @@ details.findings li { margin: 3px 0; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
 .muted { color: var(--muted); }
 .hidden { display: none !important; }
+.hint { color: var(--red); font-weight: 600; margin-top: 8px; min-height: 1em; }
+@keyframes flash { 0%, 100% { box-shadow: none; } 50% { box-shadow: 0 0 0 4px var(--red-line); } }
+.flash { animation: flash .4s 2; border-radius: 6px; }

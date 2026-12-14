@@ -7,7 +7,8 @@ pdfjs.GlobalWorkerOptions.workerSrc = asset('lib/pdfjs/pdf.worker.min.mjs');
 const MIN_CHARS_PER_PAGE = 40;
 
 export const isPdf = (bytes) => bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
-export const mimeOf = (bytes) => (isPdf(bytes) ? 'application/pdf' : bytes[0] === 0x89 && bytes[1] === 0x50 ? 'image/png' : 'image/jpeg');
+export const isImage = (bytes) => (bytes[0] === 0x89 && bytes[1] === 0x50) || (bytes[0] === 0xff && bytes[1] === 0xd8);
+export const mimeOf = (bytes) => (isPdf(bytes) ? 'application/pdf' : bytes[0] === 0x89 && bytes[1] === 0x50 ? 'image/png' : bytes[0] === 0xff && bytes[1] === 0xd8 ? 'image/jpeg' : 'text/xml');
 
 /** Rendert alle Seiten als Canvas (dpi), für Vorschau, OCR und PDF/A. */
 export async function renderPages(bytes, dpi = 150) {
@@ -45,7 +46,20 @@ async function pdfText(bytes) {
   let embedded = null;
   try {
     const att = await doc.getAttachments();
-    if (att) for (const k of Object.keys(att)) if (/^(factur-x|zugferd-invoice|xrechnung|zugferd_invoice)\.xml$/i.test(att[k].filename || k)) embedded = att[k].filename || k;
+    if (att) {
+      // pdf.js ≥ 6: Map ohne Inhalt, Inhalt über getAttachmentContent(id); ältere Versionen: Objekt mit content
+      const entries = att instanceof Map ? [...att.entries()] : Object.entries(att);
+      const nameOf = ([k, v]) => v.filename || k;
+      const pick = entries.find((e) => /^(factur-x|zugferd-invoice|zugferd_invoice|xrechnung)\.xml$/i.test(nameOf(e))) || entries.find((e) => /\.xml$/i.test(nameOf(e)));
+      if (pick) {
+        let content = pick[1].content;
+        if (!content && doc.getAttachmentContent) {
+          const c = await doc.getAttachmentContent(pick[0]);
+          content = c?.content || c;
+        }
+        if (content) embedded = { name: nameOf(pick), xml: new TextDecoder().decode(content) };
+      }
+    }
   } catch { /* keine Anhänge */ }
   for (let i = 1; i <= doc.numPages; i++) parts.push(await pdfPageText(await doc.getPage(i)));
   const n = doc.numPages;
@@ -96,6 +110,7 @@ export async function extractText(bytes, { minConf = 70, forceOcr = false, onPro
     try {
       const r = await pdfText(bytes);
       embedded = r.embedded; pages = r.pages;
+      if (embedded) return { text: r.text, method: 'e-rechnung', pages, warnings, embedded, lowConf: [] };
       const meaningful = (r.text.match(/[\p{L}\p{N}]/gu) || []).length;
       if (meaningful >= MIN_CHARS_PER_PAGE * Math.max(1, r.pages)) return { text: r.text, method: 'pdf-text', pages, warnings, embedded, lowConf: [] };
       warnings.push('Kein brauchbarer PDF-Text gefunden – automatische Texterkennung (OCR) wird verwendet.');

@@ -81,7 +81,8 @@ export function buildCii(inv, meta, { xrechnung = false, attachOriginal = null, 
   x.open('ram:ApplicableHeaderTradeAgreement');
   if (inv.buyer_reference) x.leaf('ram:BuyerReference', inv.buyer_reference);
   x.open('ram:SellerTradeParty');
-  if (inv.seller_id) x.leaf('ram:ID', inv.seller_id);
+  const sellerId = inv.seller_id || (!inv.seller_vat_id && inv.seller_tax_number ? inv.seller_tax_number : '');
+  if (sellerId) x.leaf('ram:ID', sellerId);
   x.leaf('ram:Name', inv.seller_name);
   if (inv.seller_contact || inv.seller_phone || inv.seller_email) {
     x.open('ram:DefinedTradeContact');

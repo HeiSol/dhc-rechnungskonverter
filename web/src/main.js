@@ -5,6 +5,7 @@ import { parseInvoice, buildSummaryLines } from './parse.js';
 import { plausibility, requiredZugferd, requiredXrechnung, blocking } from './checks.js';
 import { buildCii } from './cii.js';
 import { asset } from './asset.js';
+import { parseEInvoiceXml, looksLikeXml } from './einvoice.js';
 
 // ------------------------------------------------------------------ Zustand (nur im Arbeitsspeicher, nichts wird gespeichert)
 const state = { docs: [], current: null };
@@ -79,9 +80,9 @@ function render() {
 function uploadSection() {
   const small = state.docs.length > 0;
   const el = h(`<section>
-    <label class="drop ${small ? 'small' : ''}"><input type="file" id="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/png,image/jpeg" multiple hidden>
+    <label class="drop ${small ? 'small' : ''}"><input type="file" id="file" accept=".pdf,.jpg,.jpeg,.png,.xml,application/pdf,image/png,image/jpeg,text/xml,application/xml" multiple hidden>
       <b>${small ? '＋ Weitere Rechnung hinzufügen' : 'Rechnung hierher ziehen oder tippen zum Auswählen'}</b>
-      ${small ? '' : '<br><span class="muted">PDF, Scan oder Foto (JPG/PNG) – auch mehrere auf einmal</span>'}</label>
+      ${small ? '' : '<br><span class="muted">PDF, Scan, Foto oder E-Rechnung (ZUGFeRD/XRechnung) – auch mehrere auf einmal</span>'}</label>
     <div id="busy" class="hidden"><p id="busytext"></p><div class="progress"><div id="bar"></div></div></div>
   </section>`);
   const input = $('#file', el);
@@ -91,8 +92,8 @@ function uploadSection() {
 
 async function handleFiles(files) {
   const all = files;
-  files = files.filter((f) => /\.(pdf|jpe?g|png)$/i.test(f.name) || /^(application\/pdf|image\/(png|jpeg))$/.test(f.type));
-  if (!files.length) { notify(`Dieser Dateityp wird nicht unterstützt (${all.map((f) => f.name).join(', ')}). Bitte PDF, JPG oder PNG verwenden.`); return; }
+  files = files.filter((f) => /\.(pdf|jpe?g|png|xml)$/i.test(f.name) || /^(application\/pdf|image\/(png|jpeg)|(application|text)\/xml)$/.test(f.type));
+  if (!files.length) { notify(`Dieser Dateityp wird nicht unterstützt (${all.map((f) => f.name).join(', ')}). Bitte PDF, JPG, PNG oder XML (E-Rechnung) verwenden.`); return; }
   const { extractText, renderPages } = await import('./extract.js');
   const busy = $('#busy'), text = $('#busytext'), bar = $('#bar');
   busy.classList.remove('hidden');
@@ -106,12 +107,32 @@ async function handleFiles(files) {
     bar.style.width = '5%';
     let info, inv, previews = [];
     try {
-      info = await extractText(bytes, { onProgress: (p) => { bar.style.width = `${Math.round(5 + p * 90)}%`; text.textContent = `Texterkennung ${f.name}: ${Math.round(p * 100)} %`; } });
-      inv = parseInvoice(info.text, {}, info.method === 'ocr' ? info.lowConf : null, info.method === 'ocr');
-      previews = (await renderPages(bytes, 100)).map((c) => c.toDataURL('image/jpeg', 0.8));
+      if (looksLikeXml(bytes)) {
+        // reine XML-E-Rechnung (XRechnung CII/UBL, ZUGFeRD-XML)
+        const r = parseEInvoiceXml(new TextDecoder().decode(bytes));
+        if (!r) throw new Error('Die XML-Datei ist keine unterstützte E-Rechnung (CII oder UBL).');
+        inv = r.inv;
+        info = { method: 'xml', warnings: [], source: `E-Rechnung (${r.syntax})` };
+      } else {
+        info = await extractText(bytes, { onProgress: (p) => { bar.style.width = `${Math.round(5 + p * 90)}%`; text.textContent = `Texterkennung ${f.name}: ${Math.round(p * 100)} %`; } });
+        const r = info.embedded ? parseEInvoiceXml(info.embedded.xml) : null;
+        if (r) {
+          inv = r.inv;
+          info.source = `eingebettete E-Rechnung (${info.embedded.name})`;
+        } else {
+          inv = parseInvoice(info.text, {}, info.method === 'ocr' ? info.lowConf : null, info.method === 'ocr');
+          // Positionen nicht erkannt: Sammelposition je Steuersatz vorschlagen (gelb markiert, muss bestätigt werden)
+          if (!inv.lines.length && inv.tax_breakdown.length) {
+            inv.lines = buildSummaryLines(inv);
+            inv.lines_are_summary = true;
+            inv.status.lines = ST_CALC;
+          }
+        }
+        previews = (await renderPages(bytes, 100)).map((c) => c.toDataURL('image/jpeg', 0.8));
+      }
     } catch (e) {
       console.error(e);
-      info = { method: 'keine', warnings: ['Die Datei konnte nicht gelesen werden.'] };
+      info = { method: 'keine', warnings: [e.message.startsWith('Die XML') ? e.message : 'Die Datei konnte nicht gelesen werden.'] };
       inv = parseInvoice('', {});
     }
     const doc = { id: crypto.randomUUID(), name: f.name, bytes, sha, inv, info, previews, confirmed: false, results: {} };
@@ -251,11 +272,12 @@ function reviewSection(d) {
   if (window.matchMedia('(max-width: 900px)').matches) $('.preview', el).open = false;
   const prev = $('#prev', el);
   if (d.previews.length) d.previews.forEach((src, i) => prev.append(h(`<img alt="Originalrechnung Seite ${i + 1}" src="${src}">`)));
-  else prev.append(h('<p class="muted">Keine Vorschau möglich.</p>'));
+  else prev.append(h(`<p class="muted">${info.method === 'xml' ? 'XML-E-Rechnung – keine Bildansicht. Die Daten stehen rechts.' : 'Keine Vorschau möglich.'}</p>`));
 
   const form = $('#form', el);
   for (const w of info.warnings || []) if (!/automatische Texterkennung/.test(w)) form.append(h(`<div class="msg warnung">${esc(w)}</div>`));
-  if (info.embedded) form.append(h(`<div class="msg info">Diese Datei ist bereits eine E-Rechnung (${esc(info.embedded)}). Eine Umwandlung ist nicht nötig.</div>`));
+  if (info.source) form.append(h(`<div class="msg ok">Alle Angaben wurden exakt aus der ${esc(info.source)} übernommen.</div>`));
+  if (inv.lines_are_summary) form.append(h('<div class="msg info">Einzelpositionen wurden nicht sicher erkannt. Vorgeschlagen ist eine Sammelposition je Steuersatz – bei Bedarf unten anpassen.</div>'));
 
   const grid = (items) => { const x = h('<div class="grid"></div>'); for (const [k, cls, kind, opt] of items) x.append(field(d, k, cls, kind, opt)); return x; };
   const card = (title, items) => { const c = h(`<div class="card"><h3>${title}</h3></div>`); c.append(grid(items)); return c; };
@@ -327,11 +349,26 @@ function updateActions(d) {
   const act = h(`<div class="actions">
     <label class="check"><input type="checkbox" id="confirmbox" ${d.confirmed ? 'checked' : ''}>
       <span>Ich habe die Angaben mit dem Original verglichen${unsure ? ' – besonders die gelb markierten Felder' : ''}.</span></label>
-    <button class="primary big" id="make" ${errs.length || !d.confirmed ? 'disabled' : ''}>Neues Dokument erzeugen</button>
-    <div id="result"></div></div>`);
+    <button class="primary big" id="make">Neues Dokument erzeugen</button>
+    <div id="hint" class="hint"></div><div id="result"></div></div>`);
   $('#confirmbox', act).addEventListener('change', (e) => { d.confirmed = e.target.checked; d.results = {}; updateActions(d); });
   $('#make', act).addEventListener('click', async (e) => {
-    const btn = e.target; btn.disabled = true; btn.textContent = 'Wird erzeugt und geprüft …';
+    const btn = e.target;
+    const errNow = blocking(allIssues(d.inv));
+    if (errNow.length) {
+      const first = document.querySelector('#form label.st-missing input, #form label.st-missing select');
+      (first || box.querySelector('.msg.fehler'))?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      first?.focus({ preventScroll: true });
+      box.querySelector('.msg.fehler')?.classList.add('flash');
+      setTimeout(() => box.querySelector('.msg.fehler')?.classList.remove('flash'), 1200);
+      return;
+    }
+    if (!d.confirmed) {
+      const c = $('.check', act); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1200);
+      $('#hint', act).textContent = 'Bitte zuerst den Haken setzen, dass die Angaben mit dem Original verglichen wurden.';
+      return;
+    }
+    btn.disabled = true; btn.textContent = 'Wird erzeugt und geprüft …';
     try { d.results.zf = await makeZugferd(d); } catch (err) { console.error(err); d.results.zf = { ok: false, error: err.message }; }
     updateActions(d);
     if (state.docs.length > 1) $('.doclist')?.replaceWith(docList());
@@ -397,9 +434,9 @@ async function makeZugferd(d) {
   const xml = buildCii(inv, m);
   const vals = [await v.checkXsd(xml), await v.checkEn16931(xml)];
   if (!vals.every((x) => x.ok)) return { ok: false, issues, validations: vals };
-  const { renderPages, mimeOf } = await import('./extract.js');
+  const { renderPages, mimeOf, isPdf, isImage } = await import('./extract.js');
   const { buildZugferdPdf } = await import('./pdfa.js');
-  const canvases = await renderPages(d.bytes, 150);
+  const canvases = isPdf(d.bytes) || isImage(d.bytes) ? await renderPages(d.bytes, 150) : [];
   const originalImages = [];
   for (const c of canvases) {
     const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85));

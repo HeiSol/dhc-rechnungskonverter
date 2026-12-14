@@ -12,6 +12,8 @@ import { parseInvoice, buildSummaryLines } from '../src/parse.js';
 import { requiredZugferd, requiredXrechnung, plausibility, blocking } from '../src/checks.js';
 import { buildCii } from '../src/cii.js';
 import { buildZugferdPdf } from '../src/pdfa.js';
+import { DOMParser } from '@xmldom/xmldom';
+import { parseEInvoiceXml } from '../src/einvoice.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const web = path.dirname(here);
@@ -90,6 +92,25 @@ for (const [name, exp] of Object.entries(EXPECT)) {
   if (!ok) failures++;
   console.log(`[${ok ? 'OK ' : 'FEHLER'}] ${name.padEnd(38)} ${(inv.seller_name || '-').slice(0, 24).padEnd(24)} → ${(inv.buyer_name || '-').slice(0, 24).padEnd(24)} Brutto=${inv.gross_total.padStart(8)} Sätze=${rates.join('/')} ` +
     `${blocked.length ? 'gestoppt: ' + blocked.map((b) => b.text.slice(0, 40)).join(' | ') : 'valide=' + (valErrors.length === 0)} ${valErrors.join(', ')}`);
+}
+// E-Rechnungen einlesen (ZUGFeRD-PDF, XRechnung UBL/CII) und als neue ZUGFeRD-Daten wieder ausgeben
+async function embeddedXml(file) {
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(fs.readFileSync(file)), verbosity: 0 }).promise;
+  return new TextDecoder().decode(await doc.getAttachmentContent('factur-x.xml'));
+}
+for (const [name, getXml, expect] of [
+  ['10_zugferd_eingang.pdf', () => embeddedXml(path.join(T, '10_zugferd_eingang.pdf')), { seller: 'Elektro Funke OHG', gross: '859.18' }],
+  ['11_xrechnung_ubl.xml', async () => fs.readFileSync(path.join(T, '11_xrechnung_ubl.xml'), 'utf8'), { seller: '[Seller name]', gross: '12829.69' }],
+  ['12_xrechnung_cii.xml', async () => fs.readFileSync(path.join(T, '12_xrechnung_cii.xml'), 'utf8'), { seller: '[Seller name]', gross: '336.90' }],
+]) {
+  const r = parseEInvoiceXml(await getXml(), DOMParser);
+  const inv = r.inv;
+  const blocked = blocking([...requiredZugferd(inv), ...plausibility(inv)]);
+  const xml = blocked.length ? '' : buildCii(inv, { originalName: name, sha256: '0'.repeat(64), created: '01.01.2027 12:00' });
+  const errs = xml ? [...(await xsd(xml)), ...(await schematron(xml, 'en16931.sef.json'))] : blocked.map((b) => b.text);
+  const ok = inv.seller_name === expect.seller && inv.gross_total === expect.gross && !errs.length;
+  if (!ok) failures++;
+  console.log(`[${ok ? 'OK ' : 'FEHLER'}] ${name.padEnd(38)} ${r.syntax} ${inv.seller_name} → ${inv.buyer_name} Brutto=${inv.gross_total} ${errs.join(', ')}`);
 }
 console.log(failures ? `\n${failures} Fehler` : '\nALLE TESTS BESTANDEN');
 process.exit(failures ? 1 : 0);
