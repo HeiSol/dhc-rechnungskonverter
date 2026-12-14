@@ -1,0 +1,15 @@
+streamlit>=1.50,<2
+pymupdf>=1.24
+pdfplumber>=0.11
+pytesseract>=0.3.10
+Pillow>=10.1
+lxml>=5.0
+pikepdf>=9.0
+pypdf>=4.0
+factur-x>=3.1
+saxonche>=12.5
+python-stdnum>=1.20
+openpyxl>=3.1
+pandas>=2.0
+numpy>=1.26
+reportlab>=4.0

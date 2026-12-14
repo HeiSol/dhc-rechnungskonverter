@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+uploads/*
+processed/*
+exports/*
+database/*
+logs/*
+config/*.json
+!*/.gitkeep
