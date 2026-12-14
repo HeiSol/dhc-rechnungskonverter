@@ -87,9 +87,10 @@ export async function buildZugferdPdf(opts) {
     const img = await doc.embedJpg(p.jpeg);
     const band = 26;
     const page = doc.addPage([p.widthPt, p.heightPt + band]);
-    page.drawRectangle({ x: 0, y: p.heightPt, width: p.widthPt, height: band, color: rgb(0.91, 0.96, 0.925) });
+    page.drawRectangle({ x: 0, y: p.heightPt, width: p.widthPt, height: band, color: rgb(0.969, 0.969, 0.973) });
+    page.drawRectangle({ x: 0, y: p.heightPt + band - 3, width: p.widthPt, height: 3, color: rgb(0.753, 0.051, 0.055) });
     page.drawText(`Originalbeleg „${opts.meta.originalName}“ – Seite ${i + 1} von ${imgs.length} (Abbild, unverändert als Anhang enthalten)`,
-      { x: 20, y: p.heightPt + 9, size: 8, font: fonts.bold, color: rgb(0.05, 0.17, 0.37) });
+      { x: 20, y: p.heightPt + 8, size: 8, font: fonts.bold, color: rgb(0.165, 0.176, 0.196) });
     page.drawImage(img, { x: 0, y: 0, width: p.widthPt, height: p.heightPt });
   }
   // Info-Dictionary passend zu den XMP-Daten

@@ -6,11 +6,11 @@ import { computeBreakdown } from './cii.js';
 
 const A4 = [595.28, 841.89];
 const M = 48; // Rand
-const BLUE = rgb(0.05, 0.17, 0.37);
+const HEAD = rgb(0.165, 0.176, 0.196); // #2a2d32
+const RED = rgb(0.753, 0.051, 0.055); // DHC-Rot #C00D0E
 const GREY = rgb(0.38, 0.4, 0.45);
 const LINE = rgb(0.82, 0.85, 0.88);
-const GREEN_SOFT = rgb(0.91, 0.96, 0.925);
-const GREEN = rgb(0.18, 0.49, 0.2);
+const BAND = rgb(0.969, 0.969, 0.973);
 
 const deDate = (iso) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split('-').reverse().join('.') : iso || '');
 const money = (v, cur = 'EUR') => (v === '' || v === null || v === undefined ? '' : `${fmtDe(v)} ${cur === 'EUR' ? '€' : cur}`);
@@ -55,9 +55,9 @@ export function drawInvoice(doc, inv, meta, fonts, { originalPages = 0 } = {}) {
     pages.push(page);
     y = A4[1] - M;
     // Kennzeichnung oben
-    page.drawRectangle({ x: 0, y: A4[1] - 34, width: A4[0], height: 34, color: GREEN_SOFT });
-    page.drawRectangle({ x: 0, y: A4[1] - 36, width: A4[0], height: 2, color: GREEN });
-    page.drawText('TECHNISCH KONVERTIERTE LIEFERANTENRECHNUNG – kein Originaldokument des Rechnungsstellers', { x: M, y: A4[1] - 21, size: 8.5, font: B, color: BLUE });
+    page.drawRectangle({ x: 0, y: A4[1] - 4, width: A4[0], height: 4, color: RED });
+    page.drawRectangle({ x: 0, y: A4[1] - 34, width: A4[0], height: 30, color: BAND });
+    page.drawText('TECHNISCH KONVERTIERTE LIEFERANTENRECHNUNG – kein Originaldokument des Rechnungsstellers', { x: M, y: A4[1] - 23, size: 8.5, font: B, color: RED });
     y = A4[1] - 60;
   };
   const need = (h) => { if (y - h < M + 40) newPage(); };
@@ -70,7 +70,7 @@ export function drawInvoice(doc, inv, meta, fonts, { originalPages = 0 } = {}) {
 
   newPage();
   // Titel
-  text(DOCUMENT_TYPES[inv.document_type] || 'Rechnung', M, 20, B, BLUE);
+  text(DOCUMENT_TYPES[inv.document_type] || 'Rechnung', M, 20, B, HEAD);
   y -= 16;
   text(`Nr. ${inv.invoice_number}  ·  vom ${deDate(inv.invoice_date)}`, M, 11, R, GREY);
   y -= 26;
@@ -78,8 +78,9 @@ export function drawInvoice(doc, inv, meta, fonts, { originalPages = 0 } = {}) {
   // Parteien
   const party = (title, lines, x) => {
     let yy = y;
-    page.drawText(title, { x, y: yy, size: 8, font: B, color: GREY });
-    yy -= 14;
+    page.drawText(title, { x, y: yy, size: 8, font: B, color: HEAD });
+    page.drawRectangle({ x, y: yy - 3, width: B.widthOfTextAtSize(title, 8), height: 1.2, color: RED });
+    yy -= 15;
     lines.filter(Boolean).forEach((l, i) => {
       for (const part of wrap(l, i === 0 ? B : R, i === 0 ? 10.5 : 9.5, W / 2 - 16)) {
         page.drawText(part, { x, y: yy, size: i === 0 ? 10.5 : 9.5, font: i === 0 ? B : R });
@@ -164,7 +165,7 @@ export function drawInvoice(doc, inv, meta, fonts, { originalPages = 0 } = {}) {
   ].filter(([, v]) => v);
   if (pay.length) {
     need(pay.length * 14 + 24);
-    text('ZAHLUNG', M, 8, B, GREY); y -= 14;
+    text('ZAHLUNG', M, 8, B, HEAD); page.drawRectangle({ x: M, y: y - 3, width: B.widthOfTextAtSize('ZAHLUNG', 8), height: 1.2, color: RED }); y -= 15;
     for (const [k, v] of pay) {
       const parts = wrap(v, R, 9.5, W - 120);
       need(parts.length * 12 + 4);
