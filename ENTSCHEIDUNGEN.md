@@ -68,3 +68,13 @@ Eine Prüfung mit veraPDF bzw. dem KoSIT-Validator war in der Entwicklungsumgebu
 * Browser-Test (Chromium): digitale Rechnung mit zwei Steuersätzen und gescannte Rechnung (OCR im Browser)
   → ZUGFeRD erzeugt; unabhängige Prüfung der heruntergeladenen Dateien mit der Python-Validierung:
   XML-Schema, EN-16931-Regeln und PDF/A-3-Struktur bestanden.
+
+## F. Überarbeitung Web-Version (14.12.2026)
+* Keine Vereinsdaten mehr nötig: Rechnungssteller/Versender und Rechnungsempfänger werden direkt aus dem Beleg
+  erkannt (Absenderzeile, Briefkopf, beschrifteter Empfänger, Fußzeile). Getestet mit 7 Layouts.
+* Ergebnis ist ein **neues, auslesbares PDF/A-3**: Rechnungsdaten als echter Text (eingebettete Schrift DejaVu),
+  danach die Originalseiten als Abbild; eingebettet sind ZUGFeRD-XML (EN 16931) und der unveränderte Originalbeleg.
+* Oberfläche reduziert: Steller, Empfänger, Rechnung, Positionen, Zahlung; Selteneres unter „Weitere Angaben“
+  (öffnet sich automatisch, wenn dort etwas fehlt); XRechnung/Excel/CSV/JSON unter „Weitere Formate“.
+* Drag & Drop funktioniert auf der ganzen Seite.
+* Die lokale Windows-Version (Python) nutzt weiterhin die Vereinsdaten und erzeugt noch Bildseiten.
