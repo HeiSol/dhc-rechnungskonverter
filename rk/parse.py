@@ -441,6 +441,8 @@ def parse_invoice(text: str, cfg: dict, ocr_unsure_words: list[str] | None = Non
     # Parteien
     seller, buyer = find_parties(nonempty, cfg)
     s_unsure = seller.pop("_unsure", False)
+    if seller.get("seller_name"):
+        seller["seller_name"] = re.sub(r"[\s|·•,–-]+$", "", seller["seller_name"])
     b_unsure = buyer.pop("_unsure", False)
     for k, v in seller.items():
         setv(k, v, ST_UNSURE if s_unsure else ST_FOUND)

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' blob:; worker-src 'self' blob:; connect-src 'self' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+  <title>Rechnungskonverter – ZUGFeRD & XRechnung</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A7%BE%3C/text%3E%3C/svg%3E" />
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <h1>🧾 Rechnungskonverter</h1>
+      <p class="lead">PDF-Rechnungen, Scans und Fotos auslesen, prüfen und als <b>ZUGFeRD</b> oder <b>XRechnung</b> herunterladen.</p>
+      <p class="privacy">🔒 Alles passiert in diesem Browser. Ihre Rechnungen werden <b>nicht hochgeladen</b> und nirgends gespeichert.</p>
+    </div>
+  </header>
+  <main class="wrap" id="app"></main>
+  <footer class="wrap foot">
+    Technisch konvertierte Lieferantenrechnungen sind Arbeitskopien und ersetzen nicht den Originalbeleg.
+    Regelwerke: EN 16931 / Factur-X (FNFE-MPE), XRechnung-Schematron (KoSIT, Apache 2.0). Texterkennung: Tesseract.
+  </footer>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

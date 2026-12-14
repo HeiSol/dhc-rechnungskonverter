@@ -112,35 +112,23 @@ Rechnungskonverter/
   Rechnungen gut erkannt, Einzelpositionen nur, wenn sie rechnerisch exakt zur Nettosumme passen.
   Deshalb ist die Prüfung durch einen Menschen Pflicht.
 
-## 6. Web-Version mit Link (ohne Datenbank)
+## 6. Web-Version im Browser (GitHub Pages)
 
-`web_app.py` ist eine schlanke Variante für den Betrieb auf einem Server: **Hochladen → Prüfen →
-ZUGFeRD/XRechnung herunterladen**. Es gibt keine Datenbank und kein Archiv; Rechnungen liegen nur
-während der Sitzung im Arbeitsspeicher und sind nach dem Schließen des Tabs weg.
+**Link:** https://heisol.github.io/dhc-rechnungskonverter/
 
-**Datenschutz:** Anders als die lokale Version verarbeitet die Web-Version Rechnungen auf dem Server
-des Hosters. Deshalb: Region **Frankfurt (EU)** wählen, ein **Passwort** setzen (`APP_PASSWORD`) und
-mit dem Hoster einen Auftragsverarbeitungsvertrag (AVV) abschließen.
+Die Web-Version läuft **vollständig im Browser** des Nutzers: Auslesen, Texterkennung (Tesseract),
+Prüfung nach den offiziellen Regelwerken (EN 16931, XRechnung) und Erzeugung der ZUGFeRD-Datei.
+Es gibt keinen Server, der Rechnungen sieht. GitHub liefert nur die Programmdateien aus; Rechnungen
+werden weder hochgeladen noch gespeichert. Nach dem Schließen des Tabs sind sie weg.
+Nur die Vereinsdaten (Name, Anschrift) kann man optional im eigenen Browser merken lassen.
 
-### Bereitstellen auf Render (Frankfurt)
-1. Bei https://render.com mit GitHub anmelden.
-2. **New → Blueprint** wählen und das Repository `HeiSol/dhc-rechnungskonverter` (Branch `main`) auswählen.
-   Die Datei `render.yaml` legt alles an (Docker, Region Frankfurt, kostenloser Tarif).
-3. Bei der Abfrage **APP_PASSWORD** und die Vereinsdaten (VEREIN_NAME usw.) eintragen.
-4. Nach dem Build (ca. 5–10 Minuten) gibt es einen Link `https://dhc-rechnungskonverter.onrender.com`.
-   Im kostenlosen Tarif schläft der Dienst nach 15 Minuten ohne Nutzung und braucht beim ersten Aufruf
-   etwa eine Minute zum Aufwachen.
+* Bedienung: Rechnungen hineinziehen → Felder prüfen → Haken „bestätigt“ → ZUGFeRD erzeugen → herunterladen.
+* Beim ersten Scan lädt die Seite einmalig die Texterkennung (ca. 5 MB) – von GitHub, nicht von Dritten.
+* Ein Passwort ist nicht nötig: Wer den Link öffnet, verarbeitet nur seine eigenen Dateien auf seinem Gerät.
 
-### Alternative: deutscher Anbieter (z. B. Hetzner)
-Das `Dockerfile` läuft auf jedem Server mit Docker:
-```
-docker build -t rechnungskonverter .
-docker run -d -p 8501:8501 -e APP_PASSWORD=geheim -e VEREIN_NAME="Unser Verein e. V." rechnungskonverter
-```
-Davor gehört ein Reverse-Proxy mit HTTPS (z. B. Caddy) oder eine Plattform wie Coolify.
-
-### Lokal ausprobieren
-`streamlit run web_app.py` (bzw. in der installierten Umgebung `.venv\Scripts\python -m streamlit run web_app.py`).
+**Technik:** Quellcode in `web/` (Vite, pdf.js, pdf-lib, tesseract.js, SaxonJS, xmllint-wasm).
+Bei jedem Push auf `main` baut GitHub Actions die Seite, führt die Tests aus (`web/test/run.mjs`) und
+veröffentlicht sie (`.github/workflows/pages.yml`). Lokal: `cd web && npm install && npm run dev`.
 
 ## 7. Für Technikinteressierte
 * `python tests/make_test_invoices.py` – erzeugt die Testrechnungen neu.

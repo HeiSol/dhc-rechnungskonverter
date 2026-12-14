@@ -55,3 +55,16 @@ Eine Prüfung mit veraPDF bzw. dem KoSIT-Validator war in der Entwicklungsumgebu
 1. Praxistest in easyVerein mit einer erzeugten Datei.
 2. Optional veraPDF installieren und eine Datei vollständig prüfen.
 3. Erst danach: Stapelverarbeitung vieler Rechnungen (Grundlage ist vorhanden: Mehrfach-Upload und „Alle auslesen“).
+
+## E. Web-Version (Dezember 2026)
+* Wunsch: per Link nutzbar, ohne Datenbank. Statt eines Servers (z. B. Render) läuft die Web-Version
+  komplett im Browser auf GitHub Pages – so verlassen Rechnungen das Gerät nie (kein AVV nötig).
+* Die Kernlogik wurde nach JavaScript portiert (`web/src`); Ergebnisse sind auf allen Testrechnungen
+  identisch mit der Python-Version.
+* Regelprüfung im Browser: offizielle Schematron-Regelwerke, mit `xslt3` (npm) nach SEF kompiliert und mit
+  dem npm-Paket `saxon-js` ausgeführt (für den Browser gebündelt). XSD-Prüfung mit `xmllint-wasm`.
+* Alle Laufzeitdateien (Texterkennung, Regeln, Worker) werden von der eigenen Seite geladen;
+  im Test gab es keine einzige Anfrage an fremde Server.
+* Browser-Test (Chromium): digitale Rechnung mit zwei Steuersätzen und gescannte Rechnung (OCR im Browser)
+  → ZUGFeRD erzeugt; unabhängige Prüfung der heruntergeladenen Dateien mit der Python-Validierung:
+  XML-Schema, EN-16931-Regeln und PDF/A-3-Struktur bestanden.

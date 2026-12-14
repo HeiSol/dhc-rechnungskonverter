@@ -8,3 +8,7 @@ database/*
 logs/*
 config/*.json
 !*/.gitkeep
+web/node_modules/
+web/dist/
+web/public/lib/
+web/public/rules/
